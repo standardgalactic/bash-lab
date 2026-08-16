@@ -282,6 +282,38 @@ Bash is unusually good for this because:
 - Teaches Unix philosophy through practice
 - Shows how real systems work
 
+## Practical Tools
+
+Beyond the educational labs, this repository includes production-ready utilities:
+
+### Typewriter Art (`typewriter.sh`, `typewriter-edge.sh`)
+
+Convert images to weighted typewriter ASCII art using pure Bash/ImageMagick/awk pipelines.
+
+```bash
+./typewriter.sh photo.jpg 140 > portrait.txt
+./typewriter-edge.sh landscape.jpg 160 > art.txt
+```
+
+**Key innovations:**
+- Character repetition for probability weighting
+- Edge-aware geometric character matching
+- Deterministic (non-random) selection
+- Pure Unix pipeline (no Python dependencies)
+
+See `TYPEWRITER_ART.md` for full documentation.
+
+### Repository Cleanup (`cleanup-malformed-repos.sh`)
+
+Detect and remove malformed files created by repository cloning errors.
+
+```bash
+./cleanup-malformed-repos.sh --dry-run
+./cleanup-malformed-repos.sh
+```
+
+Includes safe git cloning wrapper and pre-commit hooks. See `MALFORMED_CLEANUP_README.md`.
+
 ## Connection to Unix Philosophy
 
 By the capstone, students understand:

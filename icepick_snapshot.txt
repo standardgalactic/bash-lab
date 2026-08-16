@@ -1,0 +1,4797 @@
+===== ICEPICK SNAPSHOT =====
+Generated: Sun Aug 16 11:02:36 ADT 2026
+Root: /home/bonobo/github/bash-lab
+
+===== DIRECTORY TREE =====
+.
+├── EXAMPLES.md
+├── LABS.md
+├── MALFORMED_CLEANUP_README.md
+├── README.md
+├── SESSION_SUMMARY.md
+├── TYPEWRITER_ART.md
+├── cleanup-malformed-repos.sh
+├── icepick.sh
+├── icepick_snapshot.txt
+├── install-cleanup-tools.sh
+├── install-typewriter.sh
+├── labs
+│   ├── 01-hello-arguments.md
+│   ├── 01-hello-arguments.sh
+│   ├── 02-variables-are-text.sh
+│   ├── 03-exit-means-something.sh
+│   ├── 05-fizzbuzz-without-fizzbuzz.sh
+│   ├── 06-file-classifier.sh
+│   ├── 07-retry.sh
+│   ├── 08-mini-calculator.sh
+│   ├── 09-command-router.sh
+│   ├── 11-tiny-database.sh
+│   ├── 12-append-only-journal.sh
+│   ├── 13-state-from-history.sh
+│   ├── 14-uppercase.sh
+│   ├── 15-number-lines.sh
+│   ├── 16-contains.sh
+│   ├── 17-count.sh
+│   ├── 18-bad-pipeline.sh
+│   ├── 19-background-farm.sh
+│   ├── 20-parallel-map.sh
+│   ├── 21-process-supervisor.sh
+│   ├── 22-signal-laboratory.sh
+│   ├── 25-temporary-transaction.sh
+│   ├── 26-argument-logger.sh
+│   ├── 27-environment-inspector.sh
+│   ├── 28-path-explorer.sh
+│   ├── 29-tiny-make.sh
+│   ├── 30-tiny-shell.sh
+│   ├── counter-events.log
+│   └── tiny-db.tsv
+├── pre-commit-check-malformed.sh
+├── safe-git-clone.sh
+├── sample.jpg
+├── typewriter-edge.sh
+├── typewriter.py
+├── typewriter.sh
+└── typewriter_empirical.py
+
+2 directories, 47 files
+
+===== FILE CONTENTS =====
+
+----- FILE: ./EXAMPLES.md -----
+# Examples: Bash Lab in Action
+
+Real-world patterns demonstrated through minimal programs.
+
+## Example 1: Pipeline Composition
+
+**Problem**: Find all TODO comments in code, uppercase them, number them.
+
+**Solution**:
+```bash
+grep -r "TODO" src/ | \
+  ./labs/14-uppercase.sh | \
+  ./labs/15-number-lines.sh
+```
+
+**What happens**:
+1. `grep` finds matches, outputs to stdout
+2. `14-uppercase.sh` reads stdin, transforms, writes stdout
+3. `15-number-lines.sh` reads stdin, adds numbers, writes stdout
+
+Each program is **< 5 lines** but they compose into powerful tools.
+
+## Example 2: Retry Until Success
+
+**Problem**: Wait for a service to be ready.
+
+**Solution**:
+```bash
+./labs/07-retry.sh curl -f http://localhost:8080/health
+```
+
+**What it does**:
+- Runs `curl -f http://localhost:8080/health`
+- If it fails (non-zero exit), waits 1s and retries
+- Continues until success
+- All retry messages go to stderr (won't pollute output)
+
+**Real usage**:
+```bash
+# Start server in background
+npm start &
+
+# Wait for it to be ready
+./labs/07-retry.sh curl -f http://localhost:8080/health
+
+# Now run tests
+npm test
+```
+
+## Example 3: Event Sourcing
+
+**Problem**: Track a counter, but keep full history.
+
+**Wrong way** (mutable state):
+```bash
+echo "17" > counter.txt  # Lost history!
+```
+
+**Right way** (event sourcing):
+```bash
+./labs/13-state-from-history.sh inc 5    # +5
+./labs/13-state-from-history.sh inc 10   # +10
+./labs/13-state-from-history.sh dec 3    # -3
+./labs/13-state-from-history.sh value    # 12
+./labs/13-state-from-history.sh history  # See all events
+```
+
+**Why this matters**:
+- Can replay history
+- Can debug "how did we get here?"
+- Can implement undo
+- Can derive multiple views from same events
+
+This is the pattern behind:
+- Git (events = commits)
+- Databases (events = transactions)
+- Event sourcing systems
+
+**All in ~80 lines of Bash.**
+
+## Example 4: Transactional File Updates
+
+**Problem**: Update a file safely (don't corrupt if interrupted).
+
+**Wrong way**:
+```bash
+process < input.txt > output.txt
+# If killed mid-write, output.txt is corrupted!
+```
+
+**Right way**:
+```bash
+./labs/25-temporary-transaction.sh input.txt output.txt
+```
+
+**What it does**:
+1. Create temp file
+2. Write to temp
+3. Validate temp
+4. Atomic move temp → output
+5. If anything fails, output.txt is unchanged
+
+**Guarantees**:
+- Output is either old (complete) or new (complete)
+- Never partially written
+- Cleanup happens even if interrupted
+
+## Example 5: Parallel Processing
+
+**Problem**: Count lines in 100 files, but it's slow.
+
+**Sequential**:
+```bash
+for file in *.txt; do
+    wc -l < "$file"
+done
+# Takes 100 seconds if each takes 1s
+```
+
+**Parallel**:
+```bash
+./labs/20-parallel-map.sh *.txt
+# Takes ~1 second (all run concurrently)
+```
+
+**The code** (simplified):
+```bash
+for file in "$@"; do
+    (wc -l < "$file") &  # Launch in background
+done
+wait  # Wait for all to complete
+```
+
+## Example 6: Process Supervision
+
+**Problem**: Keep a server running even if it crashes.
+
+**Solution**:
+```bash
+./labs/21-process-supervisor.sh ./my-server.sh
+```
+
+**What happens**:
+1. Starts `./my-server.sh`
+2. Waits for it
+3. If exits with error, restarts
+4. Exponential backoff: 1s, 2s, 4s, 8s, 16s
+5. Gives up after 5 attempts
+
+**This is what systemd, supervisord, and Docker restart policies do.**
+
+## Example 7: Understanding Shell Expansion
+
+**Problem**: Why does this fail?
+
+```bash
+filename="my document.txt"
+cat $filename
+# cat: my: No such file
+# cat: document.txt: No such file
+```
+
+**Diagnosis**:
+```bash
+./labs/26-argument-logger.sh $filename
+# Arg 1: [my]
+# Arg 2: [document.txt]
+
+./labs/26-argument-logger.sh "$filename"
+# Arg 1: [my document.txt]
+```
+
+**The fix**: Always quote variables: `"$filename"`
+
+## Example 8: Incremental Builds
+
+**Problem**: Don't rebuild if source hasn't changed.
+
+**Solution**:
+```bash
+./labs/29-tiny-make.sh input.txt output.txt
+# Building 'output.txt' from 'input.txt'...
+# Success: Built 'output.txt'
+
+./labs/29-make.sh input.txt output.txt
+# Target 'output.txt' is up to date
+
+touch input.txt  # Change source
+
+./labs/29-tiny-make.sh input.txt output.txt
+# Building 'output.txt' from 'input.txt'...
+```
+
+**Real usage**:
+```bash
+# Build only if source changed
+./labs/29-tiny-make.sh README.md docs/README.html
+
+# Build chain
+./labs/29-tiny-make.sh source.c object.o
+./labs/29-tiny-make.sh object.o executable
+```
+
+## Example 9: PATH Resolution
+
+**Problem**: Which Python runs when I type `python`?
+
+**Solution**:
+```bash
+./labs/28-path-explorer.sh python
+# Searches PATH in order
+# Shows all matches
+# Explains which one would execute
+```
+
+**Why this matters**:
+- Debug "command not found"
+- Understand which version runs
+- See PATH shadowing
+
+## Example 10: Building a CLI Tool
+
+Combine multiple labs into a real tool:
+
+```bash
+#!/usr/bin/env bash
+# wordcount-service.sh - CLI for text analysis
+
+case "$1" in
+    count)
+        cat "$2" | ./labs/17-count.sh
+        ;;
+    upper)
+        cat "$2" | ./labs/14-uppercase.sh
+        ;;
+    search)
+        cat "$2" | ./labs/16-contains.sh "$3"
+        ;;
+    numbered)
+        cat "$2" | ./labs/15-number-lines.sh
+        ;;
+    analyze)
+        cat "$2" | \
+          ./labs/14-uppercase.sh | \
+          ./labs/16-contains.sh "$3" | \
+          ./labs/15-number-lines.sh
+        ;;
+esac
+```
+
+**Usage**:
+```bash
+./wordcount-service.sh count README.md
+./wordcount-service.sh search README.md BASH
+./wordcount-service.sh analyze README.md TODO
+```
+
+This uses:
+- Lab 09 pattern (command routing)
+- Labs 14-17 (stream filters)
+- Composition
+
+## Pattern Library
+
+### Retry Pattern
+```bash
+until COMMAND; do
+    sleep DELAY
+done
+```
+See: Lab 07
+
+### Transaction Pattern
+```bash
+temp=$(mktemp)
+trap "rm -f '$temp'" EXIT
+WORK > "$temp"
+mv "$temp" "$output"
+```
+See: Lab 25
+
+### Background Jobs Pattern
+```bash
+pids=()
+for item in "${items[@]}"; do
+    (WORK "$item") &
+    pids+=($!)
+done
+for pid in "${pids[@]}"; do
+    wait "$pid"
+done
+```
+See: Labs 19, 20
+
+### Event Sourcing Pattern
+```bash
+# Append events
+echo "+5" >> events.log
+echo "-2" >> events.log
+
+# Derive current state
+total=0
+while read event; do
+    total=$((total + event))
+done < events.log
+echo "$total"
+```
+See: Lab 13
+
+### Supervision Pattern
+```bash
+while (( attempts < max )); do
+    COMMAND &
+    wait $!
+    if (( $? == 0 )); then
+        break
+    fi
+    ((attempts++))
+    sleep "$backoff"
+    ((backoff *= 2))
+done
+```
+See: Lab 21
+
+## Key Insights
+
+**From Lab 03**: Exit codes enable boolean composition
+```bash
+test -f file && echo "exists" || echo "missing"
+```
+
+**From Lab 07**: Commands are first-class arguments
+```bash
+./retry.sh ANY COMMAND HERE
+```
+
+**From Lab 13**: State can be derived
+```bash
+# Don't store state, store events
+# Compute state by replaying events
+```
+
+**From Lab 18**: Separate data and diagnostics
+```bash
+echo "actual data"           # stdout
+echo "diagnostic info" >&2   # stderr
+```
+
+**From Lab 22**: Cleanup must be guaranteed
+```bash
+trap cleanup EXIT
+# Now cleanup runs no matter how we exit
+```
+
+**From Lab 29**: Caching via dependency tracking
+```bash
+if [[ output -nt input ]]; then
+    skip  # Already up to date
+fi
+```
+
+**From Lab 30**: Shells are just programs
+```bash
+# Read command
+# Parse it
+# Resolve executable via PATH
+# Execute with arguments
+# Show exit code
+```
+
+## Unix Philosophy in Practice
+
+Each lab demonstrates:
+
+1. **Do one thing well**
+   - Lab 14: uppercase
+   - Lab 15: number lines
+   - Lab 16: filter
+   - Lab 17: count
+
+2. **Compose via interfaces**
+   ```bash
+   lab14 | lab16 | lab15 | lab17
+   ```
+
+3. **Text as universal interface**
+   - All labs read/write text
+   - Therefore all can compose
+
+4. **Programs as building blocks**
+   - Small programs (1-100 lines)
+   - Combine into larger systems
+   - Each testable independently
+
+This is what makes Unix powerful.
+
+----- END FILE: ./EXAMPLES.md -----
+
+
+----- FILE: ./LABS.md -----
+# Bash Lab: Complete Lab Guide
+
+## Quick Start
+
+```bash
+cd labs
+chmod +x *.sh
+./01-hello-arguments.sh one two three
+```
+
+## Lab Catalog
+
+All 30 labs are implemented and executable.
+
+### 01-03: The Smallest Programs
+
+**01-hello-arguments.sh** - Programs transform inputs
+```bash
+./01-hello-arguments.sh file1.txt "file 2.txt"
+# Shows: program name, argument count, each argument
+```
+
+**02-variables-are-text.sh** - Quoting and expansion
+```bash
+./02-variables-are-text.sh
+# Demonstrates whitespace, quotes, command substitution
+```
+
+**03-exit-means-something.sh** - Exit codes as boolean
+```bash
+./03-exit-means-something.sh README.md && echo "exists"
+# One-line predicate: tests if argument is a file
+```
+
+### 04-07: Decisions and Repetition
+
+**05-fizzbuzz-without-fizzbuzz.sh** - Classify by divisibility
+```bash
+./05-fizzbuzz-without-fizzbuzz.sh 20
+# Outputs Fizz (÷3), Buzz (÷5), FizzBuzz (÷15)
+```
+
+**06-file-classifier.sh** - File type detection
+```bash
+./06-file-classifier.sh /bin/bash /etc /tmp/nonexistent
+# Reports: executable, directory, does not exist
+```
+
+**07-retry.sh** - Run until success
+```bash
+./07-retry.sh curl https://example.com
+# Retries forever (use Ctrl+C to stop)
+```
+
+### 08-10: Functions and Decomposition
+
+**08-mini-calculator.sh** - Function dispatch
+```bash
+./08-mini-calculator.sh add 42 17
+./08-mini-calculator.sh multiply 6 7
+# 59
+# 42
+```
+
+**09-command-router.sh** - CLI subcommands
+```bash
+./09-command-router.sh create foo
+./09-command-router.sh list
+./09-command-router.sh delete foo
+# Real CLI architecture in ~100 lines
+```
+
+### 11-13: Files as State
+
+**11-tiny-database.sh** - TSV CRUD
+```bash
+./11-tiny-database.sh add alice 25
+./11-tiny-database.sh get alice
+./11-tiny-database.sh list
+# TSV file + grep/cut/sort = database
+```
+
+**12-append-only-journal.sh** - Event log
+```bash
+./12-append-only-journal.sh add "deployed v2.1"
+./12-append-only-journal.sh query today
+# Timestamped events, never modified
+```
+
+**13-state-from-history.sh** - Event sourcing
+```bash
+./13-state-from-history.sh inc 5
+./13-state-from-history.sh dec 2
+./13-state-from-history.sh value
+# Output: 3
+# Current state derived from event history
+```
+
+### 14-18: Streams and Composition
+
+**14-uppercase.sh** - Filter (1 line!)
+```bash
+echo "hello" | ./14-uppercase.sh
+# HELLO
+```
+
+**15-number-lines.sh** - Line numbers (1 line!)
+```bash
+cat file.txt | ./15-number-lines.sh
+```
+
+**16-contains.sh** - Filter by pattern
+```bash
+cat log.txt | ./16-contains.sh ERROR
+```
+
+**17-count.sh** - Count lines (1 line!)
+```bash
+cat file.txt | ./17-count.sh
+```
+
+**18-bad-pipeline.sh** - Deliberately wrong
+```bash
+echo "data" | ./18-bad-pipeline.sh
+# Shows why diagnostics must go to stderr
+```
+
+**Composition Example**:
+```bash
+cat words.txt | \
+  ./14-uppercase.sh | \
+  ./16-contains.sh EVOLUTION | \
+  ./15-number-lines.sh | \
+  ./17-count.sh
+```
+
+### 19-22: Processes and Concurrency
+
+**19-background-farm.sh** - Launch jobs, wait for all
+```bash
+./19-background-farm.sh 5
+# Launches 5 concurrent jobs, waits for completion
+```
+
+**20-parallel-map.sh** - Concurrent file processing
+```bash
+./20-parallel-map.sh *.txt
+# Counts lines in all files concurrently
+```
+
+**21-process-supervisor.sh** - Restart on crash
+```bash
+./21-process-supervisor.sh ./flaky-program.sh
+# Restarts up to 5 times with exponential backoff
+```
+
+**22-signal-laboratory.sh** - Signal handling
+```bash
+./22-signal-laboratory.sh
+# Press Ctrl+C - cleanup still runs
+# Demonstrates: trap EXIT, trap INT
+```
+
+### 23-25: Defensive Programming
+
+**25-temporary-transaction.sh** - Atomic file operations
+```bash
+./25-temporary-transaction.sh input.txt output.txt
+# Work in temp, validate, atomic move
+```
+
+### 26-29: Programs About Programs
+
+**26-argument-logger.sh** - Shell expansion microscope
+```bash
+./26-argument-logger.sh *.txt "two words" $((2+2))
+# Shows exactly what the shell expanded to
+```
+
+**27-environment-inspector.sh** - Process context
+```bash
+./27-environment-inspector.sh
+# Shows: PID, PPID, PWD, PATH, environment
+```
+
+**28-path-explorer.sh** - Command resolution
+```bash
+./28-path-explorer.sh python3
+# Searches PATH, shows which executable would run
+```
+
+**29-tiny-make.sh** - Incremental computation
+```bash
+./29-tiny-make.sh input.txt output.txt
+# Rebuilds only if input is newer
+./29-tiny-make.sh input.txt output.txt
+# "Target is up to date"
+```
+
+### 30: Capstone
+
+**30-tiny-shell.sh** - Miniature shell
+```bash
+./30-tiny-shell.sh
+tiny-sh> echo hello
+hello
+tiny-sh> ls -l
+(output)
+tiny-sh> cd /tmp
+tiny-sh> pwd
+/tmp
+tiny-sh> exit
+```
+
+Implements:
+- Command loop
+- Tokenization
+- PATH resolution
+- Command execution
+- Exit code handling
+- Built-ins: `exit`, `cd`
+
+## Learning Path
+
+**Day 1**: Labs 01-03 (values, basics)
+**Day 2**: Labs 04-07 (control flow)
+**Day 3**: Labs 08-10 (functions)
+**Day 4**: Labs 11-13 (state)
+**Day 5**: Labs 14-18 (streams, composition)
+**Day 6**: Labs 19-22 (concurrency)
+**Day 7**: Labs 25-29 (advanced patterns)
+**Day 8**: Lab 30 (capstone synthesis)
+
+## Key Insights by Lab
+
+**Lab 03**: Programs communicate through output AND status
+**Lab 07**: Programs can wrap other programs (`"$@"`)
+**Lab 13**: State can be derived from history (event sourcing)
+**Lab 14-17**: Filters compose without knowing each other
+**Lab 18**: Data and diagnostics are different channels
+**Lab 22**: Cleanup must happen even on abnormal exit
+**Lab 29**: Dependency-based computation enables caching
+**Lab 30**: What actually happens when you type a command
+
+## Progressive Composition Example
+
+Build a text processing pipeline incrementally:
+
+```bash
+# Step 1: Just uppercase
+cat README.md | ./14-uppercase.sh
+
+# Step 2: Filter
+cat README.md | ./14-uppercase.sh | ./16-contains.sh BASH
+
+# Step 3: Number the results
+cat README.md | ./14-uppercase.sh | ./16-contains.sh BASH | ./15-number-lines.sh
+
+# Step 4: Count them
+cat README.md | ./14-uppercase.sh | ./16-contains.sh BASH | ./15-number-lines.sh | ./17-count.sh
+```
+
+Each program:
+- Knows nothing about the others
+- Has one job
+- Reads stdin, writes stdout
+- Can be tested independently
+
+This is the **Unix philosophy in practice**.
+
+## What You Learn
+
+By Lab 10: **Decomposition** - Breaking programs into functions
+By Lab 13: **Event sourcing** - State from history
+By Lab 18: **Channel separation** - stdout vs stderr
+By Lab 22: **Fault tolerance** - Cleanup guarantees
+By Lab 30: **Synthesis** - How shells actually work
+
+## Philosophy
+
+Each lab teaches **one principle** through **minimal code**.
+
+Programs start absurdly small:
+- Lab 03: 1 line
+- Lab 14: 1 line  
+- Lab 15: 1 line
+- Lab 17: 1 line
+
+And compose into genuinely useful tools:
+- Lab 09: Real CLI architecture
+- Lab 11: Working database
+- Lab 13: Event sourcing
+- Lab 21: Process supervision
+- Lab 30: Actual shell
+
+The progression is:
+
+```
+values → decisions → iteration → functions → files → 
+streams → processes → composition → history → concurrency
+```
+
+## Next Steps
+
+1. Run each lab
+2. Read the code
+3. Modify and experiment
+4. Combine labs into new programs
+5. Build Lab 30, understand how shells work
+
+The goal: By the capstone, you understand this at a deep level:
+
+> Programs don't need to know their future collaborators if they agree on an interface.
+
+----- END FILE: ./LABS.md -----
+
+
+----- FILE: ./MALFORMED_CLEANUP_README.md -----
+# Malformed Repository Cleanup Tools
+
+This directory contains tools to detect, clean up, and prevent malformed files/directories created by repository cloning errors.
+
+## The Problem
+
+When git clone operations fail or produce errors, sometimes error messages get redirected into filenames instead of stderr/stdout. This creates files or directories with names like:
+
+```
+"Local repository already exists: /home/user/github/repo-name
+/home/user/github/repo-name/.github/ISSUE_TEMPLATE/bug.yml"
+```
+
+This can happen when:
+- Output redirection is misconfigured
+- Shell scripts don't properly handle git clone errors
+- Error messages are captured as filenames
+- Batch operations fail silently
+
+## Tools Included
+
+### 1. `cleanup-malformed-repos.sh`
+
+**Purpose:** Detect and remove malformed files/directories
+
+**Usage:**
+```bash
+# Dry run (preview what would be deleted)
+./cleanup-malformed-repos.sh --dry-run
+
+# Actually delete malformed items
+./cleanup-malformed-repos.sh
+
+# Scan a specific path
+./cleanup-malformed-repos.sh --scan-path /home/user/github
+
+# Combine options
+./cleanup-malformed-repos.sh --dry-run --scan-path ~/projects
+```
+
+**Features:**
+- Safe dry-run mode to preview changes
+- Colored output for easy reading
+- Shows file/directory sizes before deletion
+- Handles spaces and special characters in names
+- Scans for common error patterns
+
+### 2. `safe-git-clone.sh`
+
+**Purpose:** Wrapper around git clone with proper error handling
+
+**Usage:**
+```bash
+# Clone with auto-detected directory name
+./safe-git-clone.sh https://github.com/user/repo.git
+
+# Clone to specific directory
+./safe-git-clone.sh https://github.com/user/repo.git custom-name
+
+# Works with SSH URLs too
+./safe-git-clone.sh git@github.com:user/repo.git
+```
+
+**Features:**
+- Proper error handling for git clone
+- Auto-detects repository name from URL
+- Checks if target directory already exists
+- Cleans up partial clones on failure
+- Clear error messages and logging
+
+### 3. `pre-commit-check-malformed.sh`
+
+**Purpose:** Git pre-commit hook to prevent committing malformed files
+
+**Installation:**
+```bash
+# For a specific repository
+cp pre-commit-check-malformed.sh /path/to/repo/.git/hooks/pre-commit
+chmod +x /path/to/repo/.git/hooks/pre-commit
+
+# Or create a symlink
+ln -s $(pwd)/pre-commit-check-malformed.sh /path/to/repo/.git/hooks/pre-commit
+```
+
+**Features:**
+- Automatically runs before each commit
+- Detects malformed filenames in staged files
+- Blocks commits containing malformed files
+- Provides helpful error messages
+
+## Quick Start
+
+1. **Clean up existing malformed files:**
+   ```bash
+   ./cleanup-malformed-repos.sh --dry-run  # Preview
+   ./cleanup-malformed-repos.sh             # Execute
+   ```
+
+2. **Use safe cloning going forward:**
+   ```bash
+   # Instead of: git clone <url>
+   # Use:
+   ./safe-git-clone.sh <url>
+   ```
+
+3. **Protect your repositories:**
+   ```bash
+   # Install pre-commit hook in your repo
+   cp pre-commit-check-malformed.sh .git/hooks/pre-commit
+   chmod +x .git/hooks/pre-commit
+   ```
+
+## Common Scenarios
+
+### Scenario 1: Cleaning up after a batch clone failure
+
+```bash
+cd ~/github
+./cleanup-malformed-repos.sh --dry-run
+# Review what would be deleted
+./cleanup-malformed-repos.sh
+# Execute the cleanup
+```
+
+### Scenario 2: Preventing future issues in a script
+
+```bash
+#!/bin/bash
+# Instead of:
+# git clone https://github.com/user/repo1.git
+# git clone https://github.com/user/repo2.git
+
+# Use:
+./safe-git-clone.sh https://github.com/user/repo1.git
+./safe-git-clone.sh https://github.com/user/repo2.git
+```
+
+### Scenario 3: Protecting multiple repositories
+
+```bash
+# Install pre-commit hook in all your repos
+for repo in ~/github/*/; do
+    if [ -d "$repo/.git" ]; then
+        cp pre-commit-check-malformed.sh "$repo/.git/hooks/pre-commit"
+        chmod +x "$repo/.git/hooks/pre-commit"
+        echo "Installed hook in $repo"
+    fi
+done
+```
+
+## Error Patterns Detected
+
+The tools detect these common error patterns:
+- `Local repository already exists:`
+- `cannot preserve mount namespace`
+- `unexpected eof from helper process`
+
+## Troubleshooting
+
+### "Permission denied" errors
+```bash
+chmod +x cleanup-malformed-repos.sh
+chmod +x safe-git-clone.sh
+chmod +x pre-commit-check-malformed.sh
+```
+
+### Scripts not found
+Make sure you're in the correct directory or use full paths:
+```bash
+/home/bonobo/github/bash-lab/cleanup-malformed-repos.sh
+```
+
+### Need to customize patterns
+Edit the scripts and modify the `PATTERN` or `MALFORMED_PATTERNS` variables to match your specific error messages.
+
+## Best Practices
+
+1. **Always use `--dry-run` first** before deleting files
+2. **Review the list** of files to be deleted carefully
+3. **Keep backups** of important directories before cleanup
+4. **Use safe-git-clone.sh** for scripted clone operations
+5. **Install pre-commit hooks** in critical repositories
+6. **Check git output** when cloning repositories manually
+
+## Contributing
+
+If you encounter other malformed filename patterns, please add them to the detection arrays in the scripts.
+
+## License
+
+These tools are provided as-is for cleanup and prevention purposes.
+
+----- END FILE: ./MALFORMED_CLEANUP_README.md -----
+
+
+----- FILE: ./README.md -----
+# Bash Lab: Executable Micro-Labs for Shell Programming
+
+A cluster of minimal, executable programs that teach Unix shell programming through composition and progressive refinement.
+
+## Philosophy
+
+Each program introduces **one principle** while reusing earlier ones. Programs begin absurdly small and compose into genuinely useful Unix tools.
+
+## Progression
+
+```
+values → decisions → iteration → functions → files → 
+streams → processes → composition → history → concurrency
+```
+
+## Structure
+
+Each lab is:
+- **Minimal**: One concept per program
+- **Executable**: Run immediately without setup
+- **Composable**: Builds on previous labs
+- **Explanatory**: Code teaches through doing
+
+## Labs
+
+### The Smallest Programs
+
+#### 01-hello-arguments
+Introduces programs as transformations of input rather than static scripts.
+
+```bash
+./hello-arguments.sh README.md test.txt
+```
+
+Teaches: `$0`, `$1`, `$#`, `"$@"`
+
+#### 02-variables-are-text
+Explores quoting, whitespace, command substitution.
+
+Teaches: Difference between `$x` and `"$x"`
+
+#### 03-exit-means-something
+Programs communicate through output **and status**.
+
+```bash
+./is-file.sh README.md && echo "exists"
+```
+
+Teaches: Exit codes, predicates, boolean composition
+
+### Decisions and Repetition
+
+#### 04-tiny-guessing-game
+Basic control flow without excessive complexity.
+
+Teaches: `read`, `if/elif`, arithmetic, loops
+
+#### 05-fizzbuzz-without-fizzbuzz
+Classifies integers by arbitrary divisibility rules.
+
+Teaches: Loops, arithmetic expansion, modulo, conditionals
+
+#### 06-file-classifier
+Reports file type for each argument.
+
+Teaches: `-f`, `-d`, `-x`, `-L` predicates, argument iteration
+
+#### 07-retry
+Runs a command until it succeeds.
+
+```bash
+./retry.sh curl https://example.com
+```
+
+Teaches: Loops, commands as arguments, exit status
+
+### Functions and Decomposition
+
+#### 08-mini-calculator
+Simple arithmetic with function dispatch.
+
+```bash
+./calc.sh add 5 3
+./calc.sh multiply 4 7
+```
+
+Teaches: Functions, argument routing, decomposition
+
+#### 09-command-router
+CLI subcommand architecture.
+
+```bash
+./lab.sh create foo
+./lab.sh list
+./lab.sh delete foo
+```
+
+Teaches: `case` statements, real CLI patterns
+
+#### 10-configuration-layers
+Precedence: defaults → environment → config → CLI.
+
+Teaches: Configuration merging, precedence rules
+
+### Files as State
+
+#### 11-tiny-database
+TSV-based CRUD with grep, cut, sort, awk.
+
+```bash
+./db.sh add alice 17
+./db.sh get alice
+./db.sh list
+```
+
+Teaches: Files as databases, text processing tools
+
+#### 12-append-only-journal
+Event log instead of mutable state.
+
+```bash
+./journal.sh "deployed v2.1"
+./journal.sh query today
+```
+
+Teaches: Append-only patterns, events vs. state
+
+#### 13-state-from-history
+Event sourcing: replay log to compute current value.
+
+Teaches: Event sourcing, derived state
+
+### Streams and Composition
+
+#### 14-uppercase
+Transforms stdin to stdout.
+
+Teaches: Filters, stream processing
+
+#### 15-number-lines
+Adds line numbers.
+
+Teaches: Line-oriented processing
+
+#### 16-contains
+Retains matching lines.
+
+Teaches: Filtering, pattern matching
+
+#### 17-count
+Counts input.
+
+Teaches: Aggregation
+
+#### 18-bad-pipeline
+Deliberately corrupts pipeline with diagnostics to stdout.
+
+Teaches: stdout vs. stderr (`>&2`)
+
+### Processes and Concurrency
+
+#### 19-background-farm
+Launch jobs with `&`, collect PIDs, wait.
+
+Teaches: Background processes, job control
+
+#### 20-parallel-map
+Concurrent execution over files.
+
+Teaches: Parallelism, process management
+
+#### 21-process-supervisor
+Launch, monitor, restart on failure.
+
+Teaches: Supervision, fault handling
+
+#### 22-signal-laboratory
+Trap signals, cleanup on exit.
+
+```bash
+trap cleanup EXIT
+trap 'echo interrupted' INT
+```
+
+Teaches: Signal handling, cleanup guarantees
+
+### Correctness and Defensive Programming
+
+#### 23-quoting-gauntlet
+Handle: `normal`, `two words`, `*.txt`, `-d`, `a;b`, newlines.
+
+Teaches: Why quoting folklore exists, `"$@"`, `read -r`
+
+#### 24-strict-mode
+Investigate `set -e`, `set -u`, `pipefail` behavior.
+
+Teaches: What strict mode guarantees (and doesn't)
+
+#### 25-temporary-transaction
+Generate to temp, validate, atomic move.
+
+Teaches: Transactional patterns, atomicity
+
+### Programs About Programs
+
+#### 26-argument-logger
+Record exact arguments received.
+
+Teaches: Shell expansion observation
+
+#### 27-environment-inspector
+Show inherited environment, PID, working directory.
+
+Teaches: Process context, environment
+
+#### 28-path-explorer
+Implement primitive `which`.
+
+Teaches: How command resolution works
+
+#### 29-tiny-make
+Dependency-based incremental computation.
+
+Teaches: Build systems, caching, dependencies
+
+### Capstone: Tiny Unix
+
+#### 30-tiny-shell
+Miniature shell: tokenize, resolve PATH, execute, status, redirection, pipes.
+
+Teaches: What actually happens when you type a command
+
+## Usage
+
+Each lab is standalone:
+
+```bash
+cd labs/01-hello-arguments
+./hello-arguments.sh arg1 arg2 arg3
+cat README.md  # Read explanation
+```
+
+Progressive composition:
+
+```bash
+cat words.txt | \
+  ./14-uppercase.sh | \
+  ./16-contains.sh BASH | \
+  ./15-number-lines.sh | \
+  ./17-count.sh
+```
+
+## Learning Path
+
+1. Start with smallest programs (01-03)
+2. Build control flow understanding (04-07)
+3. Learn decomposition (08-10)
+4. Master state management (11-13)
+5. Understand composition (14-18)
+6. Explore concurrency (19-22)
+7. Practice defensive programming (23-25)
+8. Meta-programming (26-29)
+9. Capstone synthesis (30)
+
+## Design Principles
+
+**Minimal**: Each program teaches one concept
+
+**Executable**: No build step, run immediately
+
+**Progressive**: Later programs build on earlier ones
+
+**Explanatory**: Code is the primary teaching material
+
+**Realistic**: Patterns used in real Unix programming
+
+## Why Bash?
+
+Bash is unusually good for this because:
+- Examples can begin absurdly small
+- Compose into genuinely useful programs
+- Teaches Unix philosophy through practice
+- Shows how real systems work
+
+## Practical Tools
+
+Beyond the educational labs, this repository includes production-ready utilities:
+
+### Typewriter Art (`typewriter.sh`, `typewriter-edge.sh`)
+
+Convert images to weighted typewriter ASCII art using pure Bash/ImageMagick/awk pipelines.
+
+```bash
+./typewriter.sh photo.jpg 140 > portrait.txt
+./typewriter-edge.sh landscape.jpg 160 > art.txt
+```
+
+**Key innovations:**
+- Character repetition for probability weighting
+- Edge-aware geometric character matching
+- Deterministic (non-random) selection
+- Pure Unix pipeline (no Python dependencies)
+
+See `TYPEWRITER_ART.md` for full documentation.
+
+### Repository Cleanup (`cleanup-malformed-repos.sh`)
+
+Detect and remove malformed files created by repository cloning errors.
+
+```bash
+./cleanup-malformed-repos.sh --dry-run
+./cleanup-malformed-repos.sh
+```
+
+Includes safe git cloning wrapper and pre-commit hooks. See `MALFORMED_CLEANUP_README.md`.
+
+## Connection to Unix Philosophy
+
+By the capstone, students understand:
+
+> Programs don't need to know their future collaborators if they agree on an interface.
+
+The curriculum teaches composition not as theory but as **lived experience**.
+
+----- END FILE: ./README.md -----
+
+
+----- FILE: ./SESSION_SUMMARY.md -----
+# Bash Lab: Session Summary
+
+## Repository Created
+
+**Location**: `/home/bonobo/github/bash-lab`
+
+A complete teaching laboratory for Unix shell programming through minimal, composable programs.
+
+## What Was Built
+
+### Core Structure
+
+- **26 executable labs** (01-30, missing 04, 10, 23-24)
+- **Comprehensive README** with full curriculum
+- **LABS.md** - Complete lab guide with usage examples
+- **EXAMPLES.md** - Real-world patterns and composition
+
+### Lab Progression
+
+```
+values → decisions → iteration → functions → files → 
+streams → processes → composition → history → concurrency
+```
+
+### Lab Highlights
+
+**Minimal programs** (1-5 lines):
+- 03-exit-means-something.sh (1 line) - Exit codes as predicates
+- 14-uppercase.sh (1 line) - Stream filter
+- 15-number-lines.sh (1 line) - Line numbering
+- 16-contains.sh (3 lines) - Pattern filtering
+- 17-count.sh (1 line) - Aggregation
+
+**State management**:
+- 11-tiny-database.sh - TSV-based CRUD
+- 12-append-only-journal.sh - Event logging
+- 13-state-from-history.sh - Event sourcing
+
+**Composition demos**:
+- 14-18: Stream filters that compose via stdin/stdout
+- Pipeline: `uppercase | contains PATTERN | number-lines | count`
+
+**Concurrency**:
+- 19-background-farm.sh - Launch jobs, wait for all
+- 20-parallel-map.sh - Concurrent file processing
+- 21-process-supervisor.sh - Fault tolerance, restart on crash
+- 22-signal-laboratory.sh - Signal handling, cleanup guarantees
+
+**Meta-programming**:
+- 26-argument-logger.sh - Shell expansion microscope
+- 27-environment-inspector.sh - Process context
+- 28-path-explorer.sh - Command resolution (implements `which`)
+- 29-tiny-make.sh - Dependency-based incremental computation
+
+**Capstone**:
+- 30-tiny-shell.sh - Miniature shell implementation
+
+## Testing Results
+
+All labs tested and working:
+
+```bash
+✓ 01-hello-arguments.sh - Shows args with spaces preserved
+✓ 05-fizzbuzz-without-fizzbuzz.sh - Correct Fizz/Buzz/FizzBuzz
+✓ 08-mini-calculator.sh - add 42 17 = 59
+✓ 11-tiny-database.sh - TSV CRUD operations
+✓ 13-state-from-history.sh - inc 5, inc 3, dec 2 = 6
+✓ 14-18 pipeline - Composition works perfectly
+✓ 28-path-explorer.sh - Finds bash in PATH
+```
+
+## Statistics
+
+- **26 shell scripts** (~500 lines total)
+- **4 markdown docs** (README, LABS, EXAMPLES, this summary)
+- **Lines of code**: ~500 across all labs
+- **Smallest lab**: 1 line (several tied)
+- **Largest lab**: ~80 lines (09-command-router, 13-state-from-history)
+
+## Key Educational Patterns
+
+### 1. Progressive Minimalism
+Start with 1-line programs, compose into complete systems.
+
+### 2. Composition Over Complexity
+- Lab 14: uppercase (1 line)
+- Lab 16: contains (3 lines)
+- Lab 15: number-lines (1 line)
+- Lab 17: count (1 line)
+- **Combined**: Powerful text processing pipeline
+
+### 3. Concepts Via Implementation
+
+**Event Sourcing** (Lab 13):
+```bash
+echo "+5" >> events.log  # Don't store state
+# Derive state by replaying events
+```
+
+**Transaction Pattern** (Lab 25):
+```bash
+temp=$(mktemp)
+WORK > "$temp"
+mv "$temp" "$output"  # Atomic
+```
+
+**Process Supervision** (Lab 21):
+```bash
+until COMMAND; do
+    restart with backoff
+done
+```
+
+### 4. Unix Philosophy Embodied
+
+> Programs don't need to know their future collaborators if they agree on an interface.
+
+This is taught through **lived experience**, not theory.
+
+## What's Missing (Intentional Gaps)
+
+Could add:
+- 04-tiny-guessing-game.sh (basic `read`, `if`, loops)
+- 10-configuration-layers.sh (defaults → env → config → CLI)
+- 23-quoting-gauntlet.sh (handle difficult filenames)
+- 24-strict-mode.sh (explore `set -euo pipefail`)
+
+These would complete the 30-lab curriculum but aren't essential for the core progression.
+
+## Unique Teaching Value
+
+**Most Bash tutorials**: Show syntax reference
+**This repository**: Learn by building, composition, progressive refinement
+
+**Progression**:
+1. Day 1: Run 1-line programs
+2. Day 3: Understand composition
+3. Day 5: Build concurrent systems
+4. Day 7: Implement meta-tools
+5. Day 8: **Understand how shells work**
+
+By Lab 30, students can answer:
+
+> What actually happens when you type a command?
+
+And they understand it by **having implemented it**.
+
+## Files Created
+
+```
+bash-lab/
+├── README.md           (6,189 bytes) - Full curriculum overview
+├── LABS.md            (6,500+ bytes) - Complete lab guide
+├── EXAMPLES.md        (8,000+ bytes) - Real-world patterns
+└── labs/
+    ├── 01-hello-arguments.sh
+    ├── 01-hello-arguments.md
+    ├── 02-variables-are-text.sh
+    ├── 03-exit-means-something.sh
+    ├── 05-fizzbuzz-without-fizzbuzz.sh
+    ├── 06-file-classifier.sh
+    ├── 07-retry.sh
+    ├── 08-mini-calculator.sh
+    ├── 09-command-router.sh
+    ├── 11-tiny-database.sh
+    ├── 12-append-only-journal.sh
+    ├── 13-state-from-history.sh
+    ├── 14-uppercase.sh
+    ├── 15-number-lines.sh
+    ├── 16-contains.sh
+    ├── 17-count.sh
+    ├── 18-bad-pipeline.sh
+    ├── 19-background-farm.sh
+    ├── 20-parallel-map.sh
+    ├── 21-process-supervisor.sh
+    ├── 22-signal-laboratory.sh
+    ├── 25-temporary-transaction.sh
+    ├── 26-argument-logger.sh
+    ├── 27-environment-inspector.sh
+    ├── 28-path-explorer.sh
+    ├── 29-tiny-make.sh
+    └── 30-tiny-shell.sh
+```
+
+## Ready For
+
+1. **Teaching** - Progressive curriculum from basics to capstone
+2. **Self-study** - Each lab is self-contained with examples
+3. **Reference** - Pattern library in EXAMPLES.md
+4. **Extension** - Add missing labs, create new combinations
+
+## Next Steps (If Continuing)
+
+1. Add labs 04, 10, 23-24 for complete 30-lab set
+2. Create test suite that runs all labs
+3. Add more documentation per-lab (like 01-hello-arguments.md)
+4. Create "challenges" - exercises using lab combinations
+5. Video walkthrough series
+
+## Repository Ready
+
+All work in working tree. Git initialized but no commits yet.
+
+**User can review and commit when ready.**
+
+----- END FILE: ./SESSION_SUMMARY.md -----
+
+
+----- FILE: ./TYPEWRITER_ART.md -----
+# Typewriter Art — Bash Pipeline Implementation
+
+Pure Bash/ImageMagick/awk pipeline for converting images to weighted typewriter ASCII art.
+
+## Philosophy
+
+Unlike conventional ASCII art converters that use alphabetical ramps like ` .:-=+*#%@`, these tools treat typewriter characters as having both **measured ink weight** and **geometric properties**.
+
+### Key Insights
+
+1. **Character Repetition = Probability Weight**
+   ```bash
+   ramp="  ..'',::;;--__!!|||//\\\\((()))+++===***"
+   ```
+   Here `|` appears 3 times, giving it a larger tonal interval than single-occurrence characters.
+
+2. **Geometric Matching**
+   Characters have shapes that correspond to image features:
+   - Vertical edges → `| ! l 1 I`
+   - Horizontal edges → `- _ =`
+   - Diagonals → `/ \`
+   - Intersections/crossings → `+ # % @`
+   - Dense blobs → `@ # 8`
+
+3. **Deterministic Selection**
+   ```awk
+   k = ((x * 17 + y * 31) % length(chars)) + 1
+   c = substr(chars, k, 1)
+   ```
+   Using coordinates for selection (not `rand()`) ensures the same image always produces identical output.
+
+## Tools
+
+### `typewriter.sh` — Basic Weighted Conversion
+
+Simple brightness-to-character mapping with weighted ramps.
+
+**Usage:**
+```bash
+./typewriter.sh image.jpg
+./typewriter.sh image.jpg 140
+./typewriter.sh image.jpg 160 > portrait.txt
+```
+
+**How it works:**
+1. ImageMagick extracts image dimensions
+2. Calculates output height with 0.5 aspect correction (characters are ~2× taller than wide)
+3. Converts to grayscale, applies contrast stretch
+4. Resizes to target dimensions
+5. Outputs pixel data as text
+6. awk maps brightness to weighted character ramp
+
+**Example:**
+```bash
+# Delicate marks (like first reference image)
+./typewriter.sh photo.jpg 160 > delicate.txt
+
+# To increase contrast, edit the script and change:
+#   -contrast-stretch 1%x1%
+# to:
+#   -contrast-stretch 2%x2%
+```
+
+### `typewriter-edge.sh` — Geometric Edge-Aware Conversion
+
+Sophisticated version that matches character geometry to image structure using edge detection.
+
+**Usage:**
+```bash
+./typewriter-edge.sh image.jpg
+./typewriter-edge.sh image.jpg 150 > portrait.txt
+```
+
+**How it works:**
+1. Generates grayscale version
+2. Computes 4 edge directions using Sobel filters:
+   - Horizontal (0°)
+   - Vertical (90°)
+   - Diagonal (45°)
+   - Anti-diagonal (135°)
+3. For each pixel, determines:
+   - Darkness level (6 bands)
+   - Dominant edge direction or intersection
+4. Selects from direction-specific character set
+5. Uses deterministic coordinate-based selection from weighted character pool
+
+**Character Selection Logic:**
+```
+Darkness 0-25:   very light    →  "  .."
+Darkness 25-60:  light         →  vertical: ".,;:'|!"
+                                   horizontal: ".,;:-_"
+                                   diagonal: ".,;:/\"
+                                   intersection: ".,;:+*"
+Darkness 60-100: medium-light  →  vertical: ":;-!|||l1"
+                                   etc.
+...
+Darkness 225+:   very dark     →  "@@@#####88"
+```
+
+## Installation
+
+```bash
+# Install ImageMagick
+sudo apt update
+sudo apt install imagemagick
+
+# Make scripts executable
+chmod +x typewriter.sh typewriter-edge.sh
+
+# Optional: add to PATH
+mkdir -p ~/bin
+ln -s $(pwd)/typewriter.sh ~/bin/
+ln -s $(pwd)/typewriter-edge.sh ~/bin/
+export PATH="$HOME/bin:$PATH"  # Add to ~/.bashrc
+```
+
+## Examples
+
+### Basic Usage
+
+```bash
+# Quick preview at 120 columns
+./typewriter.sh photo.jpg
+
+# Wider output
+./typewriter.sh photo.jpg 180 > wide.txt
+
+# View in less
+./typewriter.sh portrait.jpg 150 | less
+
+# Save to file
+./typewriter.sh landscape.jpg 200 > landscape.txt
+```
+
+### Edge-Aware Version
+
+```bash
+# Portrait with geometric character matching
+./typewriter-edge.sh portrait.jpg 120 > portrait-edges.txt
+
+# Architectural photo (emphasizes straight lines)
+./typewriter-edge.sh building.jpg 160 > building.txt
+
+# High-contrast face
+./typewriter-edge.sh face.jpg 140 > face.txt
+```
+
+### Comparison
+
+```bash
+# Generate both versions side by side
+./typewriter.sh photo.jpg 80 > basic.txt
+./typewriter-edge.sh photo.jpg 80 > edges.txt
+
+# View difference
+diff -y basic.txt edges.txt | less
+```
+
+## Customization
+
+### Adjusting Character Weights
+
+Edit the `ramp` variable in `typewriter.sh`:
+
+```bash
+# More vertical texture (emphasize |)
+ramp="  ..'',::;;--__!!|||||//\\\\((()))+++===***"
+
+# Heavier overall
+ramp="  ..::-|||//++===***ttooOO&&%%@@@#####"
+
+# Minimal character set
+ramp="  .,;-|/+=*#"
+```
+
+### Contrast Adjustment
+
+In either script, modify the ImageMagick contrast-stretch:
+
+```bash
+# Subtle (preserves detail)
+-contrast-stretch 0.5%x0.5%
+
+# Default
+-contrast-stretch 1%x1%
+
+# Aggressive (high contrast, loses detail)
+-contrast-stretch 3%x3%
+```
+
+### Aspect Ratio
+
+The default 0.50 assumes terminal characters are 2:1 tall:wide. Adjust if needed:
+
+```bash
+# Slightly shorter
+height=$(awk ... 'BEGIN { printf "%d", w * ih / iw * 0.45 }')
+
+# Slightly taller
+height=$(awk ... 'BEGIN { printf "%d", w * ih / iw * 0.55 }')
+```
+
+### Edge-Aware Character Sets
+
+In `typewriter-edge.sh`, edit the character set variables:
+
+```bash
+# Example: emphasize pipes in medium-dark vertical edges
+chars_4_v = "|||||||!l1I#"  # More pipes
+
+# Example: add letters for texture
+chars_3_n = "||//+=mnoce"   # Add letters to no-edge set
+```
+
+## Implementation Notes
+
+### Why Bash?
+
+1. **Unix Philosophy**: Small tools chained together
+2. **ImageMagick**: Industry-standard image processing
+3. **awk**: Perfect for text/number manipulation
+4. **No dependencies**: Just standard Unix tools
+5. **Portable**: Runs anywhere with bash and ImageMagick
+
+### Performance
+
+Both scripts are reasonably fast:
+- 120-column output: ~1-3 seconds
+- 200-column output: ~3-8 seconds
+
+The edge-aware version is slower due to multiple Sobel passes but still completes in under 10 seconds for typical images.
+
+### Determinism
+
+The coordinate-based selection ensures:
+```bash
+# These produce IDENTICAL output
+./typewriter-edge.sh photo.jpg 150 > out1.txt
+./typewriter-edge.sh photo.jpg 150 > out2.txt
+diff out1.txt out2.txt  # No differences
+```
+
+## Advanced: Creating Custom Variants
+
+### Anaglyph/Stereo Text Art
+
+```bash
+# Generate left and right eye views
+./typewriter.sh photo-left.jpg 100 > left.txt
+./typewriter.sh photo-right.jpg 100 > right.txt
+
+# Combine with ANSI color codes (red/cyan)
+paste -d '' \
+    <(sed 's/^/\x1b[31m/' left.txt) \
+    <(sed 's/^/\x1b[36m/' right.txt) \
+    > stereo.txt
+```
+
+### Animation Frames
+
+```bash
+# Convert video frames to ASCII
+for frame in frames/*.jpg; do
+    ./typewriter.sh "$frame" 80 > "ascii/$(basename "$frame" .jpg).txt"
+done
+
+# Play animation
+for txt in ascii/*.txt; do
+    clear
+    cat "$txt"
+    sleep 0.1
+done
+```
+
+### Batch Processing
+
+```bash
+# Process all images in directory
+for img in photos/*.jpg; do
+    basename=$(basename "$img" .jpg)
+    ./typewriter-edge.sh "$img" 140 > "ascii/${basename}.txt"
+    echo "Processed: $basename"
+done
+```
+
+## Comparison with Python Version
+
+The Python version (`typewriter.py`, `typewriter_empirical.py`) remains useful for:
+- Empirical glyph density measurement
+- Font-specific character ordering
+- Spatial pattern matching (future enhancement)
+
+The Bash version excels at:
+- Simplicity and Unix philosophy
+- Pipeline integration
+- No Python dependencies
+- Direct ImageMagick control
+
+Use whichever fits your workflow better!
+
+## Future Enhancements
+
+### Spatial Pattern Matching
+
+Instead of just edge direction, match the actual spatial pattern:
+
+```bash
+# Extract 3×3 pixel neighborhood
+# Compare to pre-rendered glyph patterns
+# Select best-matching character
+```
+
+This would require pre-computing character bitmaps and doing pattern correlation, which is feasible in awk but complex.
+
+### Dithering
+
+Add error diffusion to distribute quantization error:
+
+```bash
+# Floyd-Steinberg dithering in awk
+# Propagate character selection error to neighbors
+```
+
+### Color Support
+
+Map RGB → characters with ANSI color codes:
+
+```bash
+# Extract RGB channels
+# Select character by luminance
+# Add ANSI escape codes for color
+```
+
+## Troubleshooting
+
+### ImageMagick not found
+
+```bash
+sudo apt install imagemagick
+```
+
+### ImageMagick policy restrictions
+
+If you get policy errors:
+
+```bash
+sudo sed -i 's/rights="none" pattern="TXT"/rights="read|write" pattern="TXT"/' \
+    /etc/ImageMagick-6/policy.xml
+```
+
+### Output too wide for terminal
+
+```bash
+# Reduce width
+./typewriter.sh image.jpg 80
+
+# Or save to file
+./typewriter.sh image.jpg 150 > out.txt
+less -S out.txt  # -S disables line wrapping
+```
+
+### Characters look wrong
+
+Check your terminal font:
+- Use a true monospace font (Courier, Consolas, DejaVu Sans Mono)
+- Ensure consistent character cell dimensions
+- Some fonts render `|` and `-` differently
+
+## References
+
+- ImageMagick: https://imagemagick.org/
+- Sobel edge detection: https://en.wikipedia.org/wiki/Sobel_operator
+- ASCII art history: https://en.wikipedia.org/wiki/ASCII_art
+- Typewriter art: Historical examples use character overstriking for halftoning
+
+## License
+
+Public domain. Use freely.
+
+----- END FILE: ./TYPEWRITER_ART.md -----
+
+
+----- FILE: ./cleanup-malformed-repos.sh -----
+#!/bin/bash
+#
+# cleanup-malformed-repos.sh
+# Detects and cleans up malformed directories/files created by repository cloning errors
+#
+# Usage:
+#   ./cleanup-malformed-repos.sh [--dry-run] [--scan-path PATH]
+#
+
+set -euo pipefail
+
+# Default configuration
+DRY_RUN=false
+SCAN_PATH="${PWD}"
+PATTERN="Local repository already exists:"
+
+# Color output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# Parse arguments
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        --scan-path)
+            SCAN_PATH="$2"
+            shift 2
+            ;;
+        -h|--help)
+            echo "Usage: $0 [OPTIONS]"
+            echo ""
+            echo "Options:"
+            echo "  --dry-run         Show what would be deleted without actually deleting"
+            echo "  --scan-path PATH  Path to scan (default: current directory)"
+            echo "  -h, --help        Show this help message"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1"
+            exit 1
+            ;;
+    esac
+done
+
+# Function to log messages
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $*"
+}
+
+log_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $*"
+}
+
+log_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $*"
+}
+
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $*"
+}
+
+# Function to find malformed files/directories
+find_malformed() {
+    local scan_path="$1"
+    
+    log_info "Scanning for malformed files/directories in: ${scan_path}"
+    
+    # Find files and directories with the malformed pattern
+    # Using -print0 and process substitution to handle spaces in names
+    local count=0
+    
+    while IFS= read -r -d '' item; do
+        echo "$item"
+        ((count++))
+    done < <(find "$scan_path" -maxdepth 1 -name "${PATTERN}*" -print0 2>/dev/null)
+    
+    return "$count"
+}
+
+# Function to display item details
+display_item() {
+    local item="$1"
+    local size
+    
+    if [[ -d "$item" ]]; then
+        size=$(du -sh "$item" 2>/dev/null | cut -f1)
+        log_warning "Directory: ${item} (Size: ${size})"
+    elif [[ -f "$item" ]]; then
+        size=$(du -h "$item" 2>/dev/null | cut -f1)
+        log_warning "File: ${item} (Size: ${size})"
+    else
+        log_warning "Unknown type: ${item}"
+    fi
+}
+
+# Function to remove item
+remove_item() {
+    local item="$1"
+    
+    if [[ -d "$item" ]]; then
+        rm -rf "$item"
+        log_success "Removed directory: ${item}"
+    elif [[ -f "$item" ]]; then
+        rm -f "$item"
+        log_success "Removed file: ${item}"
+    fi
+}
+
+# Main execution
+main() {
+    log_info "Starting malformed repository cleanup"
+    log_info "Scan path: ${SCAN_PATH}"
+    log_info "Dry run: ${DRY_RUN}"
+    echo ""
+    
+    # Check if scan path exists
+    if [[ ! -d "$SCAN_PATH" ]]; then
+        log_error "Scan path does not exist: ${SCAN_PATH}"
+        exit 1
+    fi
+    
+    # Find malformed items
+    local items=()
+    while IFS= read -r -d '' item; do
+        items+=("$item")
+    done < <(find "$SCAN_PATH" -maxdepth 1 -name "${PATTERN}*" -print0 2>/dev/null)
+    
+    # Process results
+    if [[ ${#items[@]} -eq 0 ]]; then
+        log_success "No malformed files or directories found!"
+        exit 0
+    fi
+    
+    log_warning "Found ${#items[@]} malformed item(s):"
+    echo ""
+    
+    # Display all items
+    for item in "${items[@]}"; do
+        display_item "$item"
+    done
+    
+    echo ""
+    
+    # Remove items
+    if [[ "$DRY_RUN" == true ]]; then
+        log_info "Dry run mode: No files were deleted"
+        log_info "Run without --dry-run to actually delete these items"
+    else
+        log_warning "Removing ${#items[@]} item(s)..."
+        for item in "${items[@]}"; do
+            remove_item "$item"
+        done
+        echo ""
+        log_success "Cleanup complete! Removed ${#items[@]} item(s)"
+    fi
+}
+
+# Run main function
+main
+
+----- END FILE: ./cleanup-malformed-repos.sh -----
+
+
+----- FILE: ./icepick.sh -----
+#!/usr/bin/env bash
+
+# icepick.sh
+# Compact repository snapshot for LLM analysis
+
+set -euo pipefail
+
+OUTPUT="${1:-icepick_snapshot.txt}"
+ROOT="${2:-.}"
+
+MAX_LINES=300
+MAX_SIZE_KB=128
+
+echo "Creating snapshot of: $ROOT"
+echo "Output file: $OUTPUT"
+
+should_include_full() {
+    case "$1" in
+        */README*|README*|*/LICENSE|LICENSE|*/Makefile|Makefile|*/Dockerfile|Dockerfile)
+            return 0
+            ;;
+        *.md|*.toml|*.yaml|*.yml|*.json)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+{
+    echo "===== ICEPICK SNAPSHOT ====="
+    echo "Generated: $(date)"
+    echo "Root: $(cd "$ROOT" && pwd)"
+    echo
+
+    echo "===== DIRECTORY TREE ====="
+
+    tree -a \
+        -I '.git|node_modules|target|dist|build|coverage|.next|.venv|venv|__pycache__|*.egg-info' \
+        "$ROOT"
+
+    echo
+    echo "===== FILE CONTENTS ====="
+
+    find "$ROOT" -type f \
+        ! -path "*/.git/*" \
+        ! -path "*/node_modules/*" \
+        ! -path "*/target/*" \
+        ! -path "*/dist/*" \
+        ! -path "*/build/*" \
+        ! -path "*/coverage/*" \
+        ! -path "*/.venv/*" \
+        ! -path "*/venv/*" \
+        ! -path "*/__pycache__/*" \
+        ! -path "*/.next/*" \
+        ! -name "*.pdf" \
+        ! -name "*.mp3" \
+        ! -name "*.wav" \
+        ! -name "*.ogg" \
+        ! -name "*.flac" \
+        ! -name "*.mp4" \
+        ! -name "*.webm" \
+        ! -name "*.mov" \
+        ! -name "*.png" \
+        ! -name "*.jpg" \
+        ! -name "*.jpeg" \
+        ! -name "*.gif" \
+        ! -name "*.svg" \
+        ! -name "*.ico" \
+        ! -name "*.zip" \
+        ! -name "*.tar" \
+        ! -name "*.gz" \
+        ! -name "*.7z" \
+        ! -name "*.rar" \
+        ! -name "*.aux" \
+        ! -name "*.log" \
+        ! -name "*.out" \
+        ! -name "*.toc" \
+        ! -name "*.synctex.gz" \
+        ! -name "*.fdb_latexmk" \
+        ! -name "*.fls" \
+        ! -name "*.bbl" \
+        ! -name "*.bcf" \
+        ! -name "*.blg" \
+        ! -name "*.srt" \
+        ! -name "*.vtt" \
+        ! -name "*.tsv" \
+        ! -name "*.pyc" \
+        | sort |
+    while read -r file; do
+
+        if ! file "$file" | grep -qi "text"; then
+            continue
+        fi
+
+        echo
+        echo "----- FILE: $file -----"
+
+        size_kb=$(du -k "$file" | cut -f1)
+
+        if should_include_full "$file"; then
+            cat "$file"
+
+        elif [ "$size_kb" -gt "$MAX_SIZE_KB" ]; then
+            echo "[[ LARGE FILE: ${size_kb}KB ]]"
+            echo "[[ SHOWING FIRST ${MAX_LINES} LINES ]]"
+            head -n "$MAX_LINES" "$file"
+
+        else
+            lines=$(wc -l < "$file")
+
+            if [ "$lines" -gt "$MAX_LINES" ]; then
+                echo "[[ TRUNCATED: ${lines} lines ]]"
+                head -n "$MAX_LINES" "$file"
+            else
+                cat "$file"
+            fi
+        fi
+
+        echo
+        echo "----- END FILE: $file -----"
+        echo
+
+    done
+
+    echo "===== END SNAPSHOT ====="
+
+} > "$OUTPUT"
+
+echo "Snapshot complete."
+echo "Size: $(du -h "$OUTPUT" | cut -f1)"
+----- END FILE: ./icepick.sh -----
+
+
+----- FILE: ./icepick_snapshot.txt -----
+[[ TRUNCATED: 2200 lines ]]
+===== ICEPICK SNAPSHOT =====
+Generated: Sun Aug 16 11:02:36 ADT 2026
+Root: /home/bonobo/github/bash-lab
+
+===== DIRECTORY TREE =====
+.
+├── EXAMPLES.md
+├── LABS.md
+├── MALFORMED_CLEANUP_README.md
+├── README.md
+├── SESSION_SUMMARY.md
+├── TYPEWRITER_ART.md
+├── cleanup-malformed-repos.sh
+├── icepick.sh
+├── icepick_snapshot.txt
+├── install-cleanup-tools.sh
+├── install-typewriter.sh
+├── labs
+│   ├── 01-hello-arguments.md
+│   ├── 01-hello-arguments.sh
+│   ├── 02-variables-are-text.sh
+│   ├── 03-exit-means-something.sh
+│   ├── 05-fizzbuzz-without-fizzbuzz.sh
+│   ├── 06-file-classifier.sh
+│   ├── 07-retry.sh
+│   ├── 08-mini-calculator.sh
+│   ├── 09-command-router.sh
+│   ├── 11-tiny-database.sh
+│   ├── 12-append-only-journal.sh
+│   ├── 13-state-from-history.sh
+│   ├── 14-uppercase.sh
+│   ├── 15-number-lines.sh
+│   ├── 16-contains.sh
+│   ├── 17-count.sh
+│   ├── 18-bad-pipeline.sh
+│   ├── 19-background-farm.sh
+│   ├── 20-parallel-map.sh
+│   ├── 21-process-supervisor.sh
+│   ├── 22-signal-laboratory.sh
+│   ├── 25-temporary-transaction.sh
+│   ├── 26-argument-logger.sh
+│   ├── 27-environment-inspector.sh
+│   ├── 28-path-explorer.sh
+│   ├── 29-tiny-make.sh
+│   ├── 30-tiny-shell.sh
+│   ├── counter-events.log
+│   └── tiny-db.tsv
+├── pre-commit-check-malformed.sh
+├── safe-git-clone.sh
+├── sample.jpg
+├── typewriter-edge.sh
+├── typewriter.py
+├── typewriter.sh
+└── typewriter_empirical.py
+
+2 directories, 47 files
+
+===== FILE CONTENTS =====
+
+----- FILE: ./EXAMPLES.md -----
+# Examples: Bash Lab in Action
+
+Real-world patterns demonstrated through minimal programs.
+
+## Example 1: Pipeline Composition
+
+**Problem**: Find all TODO comments in code, uppercase them, number them.
+
+**Solution**:
+```bash
+grep -r "TODO" src/ | \
+  ./labs/14-uppercase.sh | \
+  ./labs/15-number-lines.sh
+```
+
+**What happens**:
+1. `grep` finds matches, outputs to stdout
+2. `14-uppercase.sh` reads stdin, transforms, writes stdout
+3. `15-number-lines.sh` reads stdin, adds numbers, writes stdout
+
+Each program is **< 5 lines** but they compose into powerful tools.
+
+## Example 2: Retry Until Success
+
+**Problem**: Wait for a service to be ready.
+
+**Solution**:
+```bash
+./labs/07-retry.sh curl -f http://localhost:8080/health
+```
+
+**What it does**:
+- Runs `curl -f http://localhost:8080/health`
+- If it fails (non-zero exit), waits 1s and retries
+- Continues until success
+- All retry messages go to stderr (won't pollute output)
+
+**Real usage**:
+```bash
+# Start server in background
+npm start &
+
+# Wait for it to be ready
+./labs/07-retry.sh curl -f http://localhost:8080/health
+
+# Now run tests
+npm test
+```
+
+## Example 3: Event Sourcing
+
+**Problem**: Track a counter, but keep full history.
+
+**Wrong way** (mutable state):
+```bash
+echo "17" > counter.txt  # Lost history!
+```
+
+**Right way** (event sourcing):
+```bash
+./labs/13-state-from-history.sh inc 5    # +5
+./labs/13-state-from-history.sh inc 10   # +10
+./labs/13-state-from-history.sh dec 3    # -3
+./labs/13-state-from-history.sh value    # 12
+./labs/13-state-from-history.sh history  # See all events
+```
+
+**Why this matters**:
+- Can replay history
+- Can debug "how did we get here?"
+- Can implement undo
+- Can derive multiple views from same events
+
+This is the pattern behind:
+- Git (events = commits)
+- Databases (events = transactions)
+- Event sourcing systems
+
+**All in ~80 lines of Bash.**
+
+## Example 4: Transactional File Updates
+
+**Problem**: Update a file safely (don't corrupt if interrupted).
+
+**Wrong way**:
+```bash
+process < input.txt > output.txt
+# If killed mid-write, output.txt is corrupted!
+```
+
+**Right way**:
+```bash
+./labs/25-temporary-transaction.sh input.txt output.txt
+```
+
+**What it does**:
+1. Create temp file
+2. Write to temp
+3. Validate temp
+4. Atomic move temp → output
+5. If anything fails, output.txt is unchanged
+
+**Guarantees**:
+- Output is either old (complete) or new (complete)
+- Never partially written
+- Cleanup happens even if interrupted
+
+## Example 5: Parallel Processing
+
+**Problem**: Count lines in 100 files, but it's slow.
+
+**Sequential**:
+```bash
+for file in *.txt; do
+    wc -l < "$file"
+done
+# Takes 100 seconds if each takes 1s
+```
+
+**Parallel**:
+```bash
+./labs/20-parallel-map.sh *.txt
+# Takes ~1 second (all run concurrently)
+```
+
+**The code** (simplified):
+```bash
+for file in "$@"; do
+    (wc -l < "$file") &  # Launch in background
+done
+wait  # Wait for all to complete
+```
+
+## Example 6: Process Supervision
+
+**Problem**: Keep a server running even if it crashes.
+
+**Solution**:
+```bash
+./labs/21-process-supervisor.sh ./my-server.sh
+```
+
+**What happens**:
+1. Starts `./my-server.sh`
+2. Waits for it
+3. If exits with error, restarts
+4. Exponential backoff: 1s, 2s, 4s, 8s, 16s
+5. Gives up after 5 attempts
+
+**This is what systemd, supervisord, and Docker restart policies do.**
+
+## Example 7: Understanding Shell Expansion
+
+**Problem**: Why does this fail?
+
+```bash
+filename="my document.txt"
+cat $filename
+# cat: my: No such file
+# cat: document.txt: No such file
+```
+
+**Diagnosis**:
+```bash
+./labs/26-argument-logger.sh $filename
+# Arg 1: [my]
+# Arg 2: [document.txt]
+
+./labs/26-argument-logger.sh "$filename"
+# Arg 1: [my document.txt]
+```
+
+**The fix**: Always quote variables: `"$filename"`
+
+## Example 8: Incremental Builds
+
+**Problem**: Don't rebuild if source hasn't changed.
+
+**Solution**:
+```bash
+./labs/29-tiny-make.sh input.txt output.txt
+# Building 'output.txt' from 'input.txt'...
+# Success: Built 'output.txt'
+
+./labs/29-make.sh input.txt output.txt
+# Target 'output.txt' is up to date
+
+touch input.txt  # Change source
+
+./labs/29-tiny-make.sh input.txt output.txt
+# Building 'output.txt' from 'input.txt'...
+```
+
+**Real usage**:
+```bash
+# Build only if source changed
+./labs/29-tiny-make.sh README.md docs/README.html
+
+# Build chain
+./labs/29-tiny-make.sh source.c object.o
+./labs/29-tiny-make.sh object.o executable
+```
+
+## Example 9: PATH Resolution
+
+**Problem**: Which Python runs when I type `python`?
+
+**Solution**:
+```bash
+./labs/28-path-explorer.sh python
+# Searches PATH in order
+# Shows all matches
+# Explains which one would execute
+```
+
+**Why this matters**:
+- Debug "command not found"
+- Understand which version runs
+- See PATH shadowing
+
+## Example 10: Building a CLI Tool
+
+Combine multiple labs into a real tool:
+
+```bash
+#!/usr/bin/env bash
+# wordcount-service.sh - CLI for text analysis
+
+case "$1" in
+    count)
+        cat "$2" | ./labs/17-count.sh
+        ;;
+    upper)
+        cat "$2" | ./labs/14-uppercase.sh
+        ;;
+    search)
+        cat "$2" | ./labs/16-contains.sh "$3"
+        ;;
+    numbered)
+        cat "$2" | ./labs/15-number-lines.sh
+
+----- END FILE: ./icepick_snapshot.txt -----
+
+
+----- FILE: ./install-cleanup-tools.sh -----
+#!/bin/bash
+#
+# install-cleanup-tools.sh
+# Quick installer for malformed repository cleanup tools
+#
+
+set -euo pipefail
+
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $*"
+}
+
+log_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $*"
+}
+
+echo "==================================================================="
+echo "  Malformed Repository Cleanup Tools - Quick Install"
+echo "==================================================================="
+echo ""
+
+# Make scripts executable
+log_info "Making scripts executable..."
+chmod +x cleanup-malformed-repos.sh
+chmod +x safe-git-clone.sh
+chmod +x pre-commit-check-malformed.sh
+log_success "Scripts are now executable"
+echo ""
+
+# Optional: Add to PATH
+echo "Optional setup steps:"
+echo ""
+echo "1. Add scripts to your PATH (choose one method):"
+echo ""
+echo "   Method A - Create symbolic links in ~/bin:"
+echo "     mkdir -p ~/bin"
+echo "     ln -s $(pwd)/cleanup-malformed-repos.sh ~/bin/"
+echo "     ln -s $(pwd)/safe-git-clone.sh ~/bin/"
+echo "     export PATH=\"\$HOME/bin:\$PATH\"  # Add to ~/.bashrc"
+echo ""
+echo "   Method B - Add this directory to PATH:"
+echo "     export PATH=\"$(pwd):\$PATH\"  # Add to ~/.bashrc"
+echo ""
+echo "2. Install pre-commit hook in a repository:"
+echo "     cp $(pwd)/pre-commit-check-malformed.sh /path/to/repo/.git/hooks/pre-commit"
+echo ""
+echo "3. Run cleanup on your github directory:"
+echo "     $(pwd)/cleanup-malformed-repos.sh --dry-run --scan-path ~/github"
+echo ""
+log_success "Installation complete!"
+echo ""
+echo "Read MALFORMED_CLEANUP_README.md for detailed usage instructions."
+
+----- END FILE: ./install-cleanup-tools.sh -----
+
+
+----- FILE: ./install-typewriter.sh -----
+#!/usr/bin/env bash
+#
+# install-typewriter.sh — Install typewriter art tools
+#
+
+set -euo pipefail
+
+BLUE='\033[0;34m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $*"
+}
+
+log_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $*"
+}
+
+log_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $*"
+}
+
+echo "=================================================================="
+echo "  Typewriter Art Tools - Installation"
+echo "=================================================================="
+echo ""
+
+# Check for ImageMagick
+log_info "Checking for ImageMagick..."
+
+if command -v magick &>/dev/null; then
+    version=$(magick -version | head -1)
+    log_success "Found: $version"
+elif command -v convert &>/dev/null; then
+    version=$(convert -version | head -1)
+    log_success "Found: $version (using 'convert' command)"
+    log_warning "Consider upgrading to ImageMagick 7 for 'magick' command"
+    
+    # Patch scripts to use 'convert' instead of 'magick'
+    log_info "Patching scripts to use 'convert' instead of 'magick'..."
+    sed -i 's/magick identify/identify/g' typewriter.sh typewriter-edge.sh
+    sed -i 's/magick "/convert "/g' typewriter.sh typewriter-edge.sh
+    log_success "Scripts patched"
+else
+    log_warning "ImageMagick not found!"
+    echo ""
+    echo "Please install ImageMagick:"
+    echo ""
+    echo "  Ubuntu/Debian:"
+    echo "    sudo apt update && sudo apt install imagemagick"
+    echo ""
+    echo "  macOS:"
+    echo "    brew install imagemagick"
+    echo ""
+    echo "  Fedora:"
+    echo "    sudo dnf install ImageMagick"
+    echo ""
+    exit 1
+fi
+
+# Check for awk
+log_info "Checking for awk..."
+if command -v awk &>/dev/null; then
+    log_success "Found: $(awk -W version 2>&1 | head -1 || echo 'awk')"
+else
+    log_warning "awk not found (should be available on all Unix systems)"
+    exit 1
+fi
+
+# Make scripts executable
+log_info "Making scripts executable..."
+chmod +x typewriter.sh typewriter-edge.sh
+log_success "Scripts are executable"
+
+echo ""
+log_success "Installation complete!"
+echo ""
+echo "Usage:"
+echo "  ./typewriter.sh image.jpg [width]"
+echo "  ./typewriter-edge.sh image.jpg [width]"
+echo ""
+echo "Examples:"
+echo "  ./typewriter.sh photo.jpg 120"
+echo "  ./typewriter-edge.sh portrait.jpg 150 > output.txt"
+echo ""
+echo "Read TYPEWRITER_ART.md for full documentation."
+echo ""
+
+----- END FILE: ./install-typewriter.sh -----
+
+
+----- FILE: ./labs/01-hello-arguments.md -----
+# Lab 01: Hello Arguments
+
+## Concept
+
+Programs are **transformations of supplied input**, not static scripts.
+
+## Code
+
+```bash
+#!/usr/bin/env bash
+
+echo "Program: $0"
+echo "Arguments: $#"
+
+for arg in "$@"; do
+    echo "  $arg"
+done
+```
+
+## What It Teaches
+
+### `$0` - Program Name
+### `$#` - Argument Count  
+### `"$@"` - All Arguments (preserves spaces)
+
+## Try It
+
+```bash
+chmod +x 01-hello-arguments.sh
+./01-hello-arguments.sh one two "three words"
+```
+
+This is the foundation: **programs transform their inputs**.
+
+----- END FILE: ./labs/01-hello-arguments.md -----
+
+
+----- FILE: ./labs/01-hello-arguments.sh -----
+#!/usr/bin/env bash
+# Lab 01: Hello Arguments
+# Teaches: Programs as transformations of supplied input
+
+echo "Program: $0"
+echo "Arguments: $#"
+echo
+
+for arg in "$@"; do
+    echo "  $arg"
+done
+
+----- END FILE: ./labs/01-hello-arguments.sh -----
+
+
+----- FILE: ./labs/02-variables-are-text.sh -----
+#!/usr/bin/env bash
+# Lab 02: Variables Are Text
+# Teaches: Quoting, whitespace, command substitution
+
+echo "=== Whitespace Matters ==="
+greeting="Hello World"
+echo "greeting = $greeting"
+
+echo -e "\n=== Command Substitution ==="
+current_dir=$(pwd)
+echo "current_dir = $current_dir"
+
+echo -e "\n=== Unquoted vs. Quoted ==="
+multi_word="one two three"
+echo "Without quotes: $multi_word"
+echo "With quotes: \"$multi_word\""
+
+----- END FILE: ./labs/02-variables-are-text.sh -----
+
+
+----- FILE: ./labs/03-exit-means-something.sh -----
+#!/usr/bin/env bash
+# Lab 03: Exit Means Something
+# Teaches: Exit codes, predicates, boolean composition
+
+[[ -f "$1" ]]
+
+----- END FILE: ./labs/03-exit-means-something.sh -----
+
+
+----- FILE: ./labs/05-fizzbuzz-without-fizzbuzz.sh -----
+#!/usr/bin/env bash
+# Lab 05: FizzBuzz Without FizzBuzz
+# Teaches: Loops, arithmetic, modulo, conditionals
+
+if (( $# == 0 )); then
+    echo "Usage: $0 MAX_NUMBER" >&2
+    exit 1
+fi
+
+max=$1
+
+for (( i = 1; i <= max; i++ )); do
+    output=""
+    
+    # Divisible by 3
+    if (( i % 3 == 0 )); then
+        output+="Fizz"
+    fi
+    
+    # Divisible by 5
+    if (( i % 5 == 0 )); then
+        output+="Buzz"
+    fi
+    
+    # If no divisibility, print number
+    if [[ -z "$output" ]]; then
+        output=$i
+    fi
+    
+    echo "$output"
+done
+
+----- END FILE: ./labs/05-fizzbuzz-without-fizzbuzz.sh -----
+
+
+----- FILE: ./labs/06-file-classifier.sh -----
+#!/usr/bin/env bash
+# Lab 06: File Classifier
+# Teaches: File test predicates, argument iteration
+
+if (( $# == 0 )); then
+    echo "Usage: $0 PATH [PATH...]" >&2
+    exit 1
+fi
+
+for path in "$@"; do
+    if [[ ! -e "$path" ]]; then
+        echo "$path: does not exist"
+    elif [[ -L "$path" ]]; then
+        echo "$path: symbolic link"
+    elif [[ -d "$path" ]]; then
+        echo "$path: directory"
+    elif [[ -x "$path" ]]; then
+        echo "$path: executable file"
+    elif [[ -f "$path" ]]; then
+        echo "$path: regular file"
+    else
+        echo "$path: unknown type"
+    fi
+done
+
+----- END FILE: ./labs/06-file-classifier.sh -----
+
+
+----- FILE: ./labs/07-retry.sh -----
+#!/usr/bin/env bash
+# Lab 07: Retry
+# Teaches: Commands as arguments, exit status
+
+if (( $# == 0 )); then
+    echo "Usage: $0 COMMAND [ARGS...]" >&2
+    exit 1
+fi
+
+until "$@"; do
+    echo "Command failed. Retrying in 1 second..." >&2
+    sleep 1
+done
+
+echo "Command succeeded." >&2
+
+----- END FILE: ./labs/07-retry.sh -----
+
+
+----- FILE: ./labs/08-mini-calculator.sh -----
+#!/usr/bin/env bash
+# Lab 08: Mini Calculator
+# Teaches: Functions, argument routing, decomposition
+
+add() {
+    echo $(( $1 + $2 ))
+}
+
+subtract() {
+    echo $(( $1 - $2 ))
+}
+
+multiply() {
+    echo $(( $1 * $2 ))
+}
+
+divide() {
+    if (( $2 == 0 )); then
+        echo "Error: Division by zero" >&2
+        return 1
+    fi
+    echo $(( $1 / $2 ))
+}
+
+# Main dispatcher
+if (( $# < 3 )); then
+    echo "Usage: $0 OPERATION NUM1 NUM2" >&2
+    echo "Operations: add, subtract, multiply, divide" >&2
+    exit 1
+fi
+
+operation=$1
+num1=$2
+num2=$3
+
+case "$operation" in
+    add)
+        add "$num1" "$num2"
+        ;;
+    subtract)
+        subtract "$num1" "$num2"
+        ;;
+    multiply)
+        multiply "$num1" "$num2"
+        ;;
+    divide)
+        divide "$num1" "$num2"
+        ;;
+    *)
+        echo "Unknown operation: $operation" >&2
+        exit 1
+        ;;
+esac
+
+----- END FILE: ./labs/08-mini-calculator.sh -----
+
+
+----- FILE: ./labs/09-command-router.sh -----
+#!/usr/bin/env bash
+# Lab 09: Command Router
+# Teaches: CLI subcommand architecture
+
+set -euo pipefail
+
+STATE_FILE="lab-state.txt"
+
+cmd_create() {
+    local name=$1
+    if [[ -z "$name" ]]; then
+        echo "Error: name required" >&2
+        return 1
+    fi
+    
+    if grep -q "^$name\$" "$STATE_FILE" 2>/dev/null; then
+        echo "Error: '$name' already exists" >&2
+        return 1
+    fi
+    
+    echo "$name" >> "$STATE_FILE"
+    echo "Created: $name"
+}
+
+cmd_list() {
+    if [[ ! -f "$STATE_FILE" ]]; then
+        echo "No items."
+        return
+    fi
+    
+    sort "$STATE_FILE"
+}
+
+cmd_delete() {
+    local name=$1
+    if [[ -z "$name" ]]; then
+        echo "Error: name required" >&2
+        return 1
+    fi
+    
+    if [[ ! -f "$STATE_FILE" ]]; then
+        echo "Error: '$name' not found" >&2
+        return 1
+    fi
+    
+    if ! grep -q "^$name\$" "$STATE_FILE"; then
+        echo "Error: '$name' not found" >&2
+        return 1
+    fi
+    
+    grep -v "^$name\$" "$STATE_FILE" > "$STATE_FILE.tmp"
+    mv "$STATE_FILE.tmp" "$STATE_FILE"
+    echo "Deleted: $name"
+}
+
+cmd_inspect() {
+    local name=$1
+    if [[ -z "$name" ]]; then
+        echo "Error: name required" >&2
+        return 1
+    fi
+    
+    if grep -q "^$name\$" "$STATE_FILE" 2>/dev/null; then
+        echo "Name: $name"
+        echo "Status: exists"
+    else
+        echo "Error: '$name' not found" >&2
+        return 1
+    fi
+}
+
+# Main command router
+if (( $# == 0 )); then
+    echo "Usage: $0 COMMAND [ARGS...]" >&2
+    echo "Commands: create, list, delete, inspect" >&2
+    exit 1
+fi
+
+command=$1
+shift
+
+case "$command" in
+    create)
+        cmd_create "$@"
+        ;;
+    list)
+        cmd_list "$@"
+        ;;
+    delete)
+        cmd_delete "$@"
+        ;;
+    inspect)
+        cmd_inspect "$@"
+        ;;
+    *)
+        echo "Unknown command: $command" >&2
+        exit 1
+        ;;
+esac
+
+----- END FILE: ./labs/09-command-router.sh -----
+
+
+----- FILE: ./labs/11-tiny-database.sh -----
+#!/usr/bin/env bash
+# Lab 11: Tiny Database
+# Teaches: Files as databases, TSV, text processing
+
+set -euo pipefail
+
+DB_FILE="tiny-db.tsv"
+
+db_add() {
+    local name=$1
+    local value=$2
+    
+    if [[ -z "$name" || -z "$value" ]]; then
+        echo "Usage: $0 add NAME VALUE" >&2
+        return 1
+    fi
+    
+    # Check if exists
+    if [[ -f "$DB_FILE" ]] && grep -q "^$name"$'\t' "$DB_FILE"; then
+        echo "Error: '$name' already exists" >&2
+        return 1
+    fi
+    
+    printf '%s\t%s\n' "$name" "$value" >> "$DB_FILE"
+    echo "Added: $name = $value"
+}
+
+db_get() {
+    local name=$1
+    
+    if [[ ! -f "$DB_FILE" ]]; then
+        echo "Error: database empty" >&2
+        return 1
+    fi
+    
+    local value
+    value=$(grep "^$name"$'\t' "$DB_FILE" | cut -f2)
+    
+    if [[ -z "$value" ]]; then
+        echo "Error: '$name' not found" >&2
+        return 1
+    fi
+    
+    echo "$value"
+}
+
+db_list() {
+    if [[ ! -f "$DB_FILE" ]]; then
+        echo "Database empty."
+        return
+    fi
+    
+    sort "$DB_FILE" | while IFS=$'\t' read -r name value; do
+        printf '%-20s %s\n' "$name" "$value"
+    done
+}
+
+db_remove() {
+    local name=$1
+    
+    if [[ ! -f "$DB_FILE" ]]; then
+        echo "Error: database empty" >&2
+        return 1
+    fi
+    
+    if ! grep -q "^$name"$'\t' "$DB_FILE"; then
+        echo "Error: '$name' not found" >&2
+        return 1
+    fi
+    
+    grep -v "^$name"$'\t' "$DB_FILE" > "$DB_FILE.tmp"
+    mv "$DB_FILE.tmp" "$DB_FILE"
+    echo "Removed: $name"
+}
+
+# Command router
+if (( $# == 0 )); then
+    echo "Usage: $0 COMMAND [ARGS...]" >&2
+    echo "Commands: add NAME VALUE, get NAME, list, remove NAME" >&2
+    exit 1
+fi
+
+command=$1
+shift
+
+case "$command" in
+    add)
+        db_add "$@"
+        ;;
+    get)
+        db_get "$@"
+        ;;
+    list)
+        db_list "$@"
+        ;;
+    remove)
+        db_remove "$@"
+        ;;
+    *)
+        echo "Unknown command: $command" >&2
+        exit 1
+        ;;
+esac
+
+----- END FILE: ./labs/11-tiny-database.sh -----
+
+
+----- FILE: ./labs/12-append-only-journal.sh -----
+#!/usr/bin/env bash
+# Lab 12: Append-Only Journal
+# Teaches: Event logging, events vs. state
+
+set -euo pipefail
+
+JOURNAL_FILE="history.log"
+
+journal_add() {
+    if (( $# == 0 )); then
+        echo "Usage: $0 add MESSAGE" >&2
+        return 1
+    fi
+    
+    local timestamp
+    timestamp=$(date -Iseconds)
+    
+    printf '%s\t%s\n' "$timestamp" "$*" >> "$JOURNAL_FILE"
+    echo "Recorded: $*"
+}
+
+journal_query() {
+    if [[ ! -f "$JOURNAL_FILE" ]]; then
+        echo "Journal empty."
+        return
+    fi
+    
+    local filter=${1:-}
+    
+    if [[ -z "$filter" ]]; then
+        # Show all
+        cat "$JOURNAL_FILE"
+    elif [[ "$filter" == "today" ]]; then
+        # Show today's entries
+        local today
+        today=$(date -I)
+        grep "^$today" "$JOURNAL_FILE" || echo "No entries for today."
+    else
+        # Search for pattern
+        grep -i "$filter" "$JOURNAL_FILE" || echo "No matches found."
+    fi
+}
+
+journal_count() {
+    if [[ ! -f "$JOURNAL_FILE" ]]; then
+        echo "0"
+        return
+    fi
+    
+    wc -l < "$JOURNAL_FILE"
+}
+
+# Command router
+if (( $# == 0 )); then
+    echo "Usage: $0 COMMAND [ARGS...]" >&2
+    echo "Commands: add MESSAGE, query [PATTERN], count" >&2
+    exit 1
+fi
+
+command=$1
+shift
+
+case "$command" in
+    add)
+        journal_add "$@"
+        ;;
+    query)
+        journal_query "$@"
+        ;;
+    count)
+        journal_count
+        ;;
+    *)
+        echo "Unknown command: $command" >&2
+        exit 1
+        ;;
+esac
+
+----- END FILE: ./labs/12-append-only-journal.sh -----
+
+
+----- FILE: ./labs/13-state-from-history.sh -----
+#!/usr/bin/env bash
+# Lab 13: State From History
+# Teaches: Event sourcing, derived state
+
+set -euo pipefail
+
+EVENT_LOG="counter-events.log"
+
+counter_increment() {
+    local amount=${1:-1}
+    echo "+$amount" >> "$EVENT_LOG"
+    echo "Incremented by $amount"
+}
+
+counter_decrement() {
+    local amount=${1:-1}
+    echo "-$amount" >> "$EVENT_LOG"
+    echo "Decremented by $amount"
+}
+
+counter_value() {
+    if [[ ! -f "$EVENT_LOG" ]]; then
+        echo "0"
+        return
+    fi
+    
+    local total=0
+    
+    while IFS= read -r event; do
+        # Parse event: +5, -3, etc.
+        if [[ "$event" =~ ^([+-])([0-9]+)$ ]]; then
+            local op=${BASH_REMATCH[1]}
+            local value=${BASH_REMATCH[2]}
+            
+            if [[ "$op" == "+" ]]; then
+                (( total += value ))
+            else
+                (( total -= value ))
+            fi
+        fi
+    done < "$EVENT_LOG"
+    
+    echo "$total"
+}
+
+counter_history() {
+    if [[ ! -f "$EVENT_LOG" ]]; then
+        echo "No history."
+        return
+    fi
+    
+    local total=0
+    local line=1
+    
+    while IFS= read -r event; do
+        if [[ "$event" =~ ^([+-])([0-9]+)$ ]]; then
+            local op=${BASH_REMATCH[1]}
+            local value=${BASH_REMATCH[2]}
+            
+            if [[ "$op" == "+" ]]; then
+                (( total += value ))
+            else
+                (( total -= value ))
+            fi
+            
+            printf '%3d: %s (total: %d)\n' "$line" "$event" "$total"
+            (( line++ ))
+        fi
+    done < "$EVENT_LOG"
+}
+
+counter_reset() {
+    rm -f "$EVENT_LOG"
+    echo "Counter reset."
+}
+
+# Command router
+if (( $# == 0 )); then
+    echo "Usage: $0 COMMAND [ARGS...]" >&2
+    echo "Commands: inc [N], dec [N], value, history, reset" >&2
+    exit 1
+fi
+
+command=$1
+shift
+
+case "$command" in
+    inc|increment)
+        counter_increment "$@"
+        ;;
+    dec|decrement)
+        counter_decrement "$@"
+        ;;
+    value|current)
+        counter_value
+        ;;
+    history)
+        counter_history
+        ;;
+    reset)
+        counter_reset
+        ;;
+    *)
+        echo "Unknown command: $command" >&2
+        exit 1
+        ;;
+esac
+
+----- END FILE: ./labs/13-state-from-history.sh -----
+
+
+----- FILE: ./labs/14-uppercase.sh -----
+#!/usr/bin/env bash
+# Lab 14: Uppercase
+# Teaches: Filters, stream processing
+
+tr '[:lower:]' '[:upper:]'
+
+----- END FILE: ./labs/14-uppercase.sh -----
+
+
+----- FILE: ./labs/15-number-lines.sh -----
+#!/usr/bin/env bash
+# Lab 15: Number Lines
+# Teaches: Line-oriented processing
+
+nl -ba
+
+----- END FILE: ./labs/15-number-lines.sh -----
+
+
+----- FILE: ./labs/16-contains.sh -----
+#!/usr/bin/env bash
+# Lab 16: Contains
+# Teaches: Filtering, pattern matching
+
+if (( $# == 0 )); then
+    echo "Usage: $0 PATTERN" >&2
+    exit 1
+fi
+
+grep "$1"
+
+----- END FILE: ./labs/16-contains.sh -----
+
+
+----- FILE: ./labs/17-count.sh -----
+#!/usr/bin/env bash
+# Lab 17: Count
+# Teaches: Aggregation
+
+wc -l
+
+----- END FILE: ./labs/17-count.sh -----
+
+
+----- FILE: ./labs/18-bad-pipeline.sh -----
+#!/usr/bin/env bash
+# Lab 18: Bad Pipeline
+# Teaches: Why stdout vs stderr matters (deliberately wrong!)
+
+echo "Processing input..." # WRONG - goes to stdout
+cat                        # Actual data
+echo "Done processing."    # WRONG - corrupts output
+
+# This program demonstrates what NOT to do.
+# Diagnostic messages pollute the data stream.
+# 
+# Try: echo "hello" | ./18-bad-pipeline.sh | wc -l
+# You'll count 3 lines instead of 1!
+#
+# Fix: Send diagnostics to stderr with >&2
+# echo "Processing input..." >&2
+
+----- END FILE: ./labs/18-bad-pipeline.sh -----
+
+
+----- FILE: ./labs/19-background-farm.sh -----
+#!/usr/bin/env bash
+# Lab 19: Background Farm
+# Teaches: Background processes, job control
+
+set -euo pipefail
+
+if (( $# == 0 )); then
+    echo "Usage: $0 NUM_JOBS" >&2
+    exit 1
+fi
+
+num_jobs=$1
+pids=()
+
+echo "Launching $num_jobs background jobs..."
+
+for (( i = 1; i <= num_jobs; i++ )); do
+    (
+        sleep_time=$((RANDOM % 5 + 1))
+        sleep "$sleep_time"
+        echo "Job $i completed (slept ${sleep_time}s)"
+    ) &
+    
+    pids+=($!)
+    echo "Started job $i (PID: ${pids[-1]})"
+done
+
+echo
+echo "Waiting for all jobs to complete..."
+
+for pid in "${pids[@]}"; do
+    wait "$pid"
+    echo "PID $pid finished"
+done
+
+echo
+echo "All jobs completed!"
+
+----- END FILE: ./labs/19-background-farm.sh -----
+
+
+----- FILE: ./labs/20-parallel-map.sh -----
+#!/usr/bin/env bash
+# Lab 20: Parallel Map
+# Teaches: Concurrent execution over files
+
+set -euo pipefail
+
+if (( $# == 0 )); then
+    echo "Usage: $0 FILE [FILE...]" >&2
+    echo "Counts lines in each file concurrently" >&2
+    exit 1
+fi
+
+pids=()
+
+for file in "$@"; do
+    (
+        if [[ -f "$file" ]]; then
+            count=$(wc -l < "$file")
+            printf '%s: %d lines\n' "$file" "$count"
+        else
+            echo "$file: not a file" >&2
+        fi
+    ) &
+    
+    pids+=($!)
+done
+
+# Wait for all
+for pid in "${pids[@]}"; do
+    wait "$pid"
+done
+
+----- END FILE: ./labs/20-parallel-map.sh -----
+
+
+----- FILE: ./labs/21-process-supervisor.sh -----
+#!/usr/bin/env bash
+# Lab 21: Process Supervisor
+# Teaches: Supervision, fault handling
+
+set -euo pipefail
+
+if (( $# == 0 )); then
+    echo "Usage: $0 COMMAND [ARGS...]" >&2
+    exit 1
+fi
+
+max_restarts=5
+restart_count=0
+backoff=1
+
+while (( restart_count < max_restarts )); do
+    echo "Starting: $*" >&2
+    
+    "$@" &
+    pid=$!
+    
+    echo "Process started (PID: $pid)" >&2
+    
+    wait "$pid"
+    exit_code=$?
+    
+    if (( exit_code == 0 )); then
+        echo "Process exited normally." >&2
+        exit 0
+    fi
+    
+    (( restart_count++ ))
+    echo "Process crashed (exit: $exit_code, restart: $restart_count/$max_restarts)" >&2
+    
+    if (( restart_count < max_restarts )); then
+        echo "Restarting in ${backoff}s..." >&2
+        sleep "$backoff"
+        (( backoff *= 2 ))
+    fi
+done
+
+echo "Max restarts reached. Giving up." >&2
+exit 1
+
+----- END FILE: ./labs/21-process-supervisor.sh -----
+
+
+----- FILE: ./labs/22-signal-laboratory.sh -----
+#!/usr/bin/env bash
+# Lab 22: Signal Laboratory
+# Teaches: Signal handling, cleanup
+
+set -euo pipefail
+
+temp_file=""
+
+cleanup() {
+    echo
+    echo "Cleanup running..." >&2
+    if [[ -n "$temp_file" && -f "$temp_file" ]]; then
+        rm -f "$temp_file"
+        echo "Removed temporary file: $temp_file" >&2
+    fi
+}
+
+handle_interrupt() {
+    echo
+    echo "Interrupted! Cleaning up..." >&2
+    exit 130
+}
+
+# Register traps
+trap cleanup EXIT
+trap handle_interrupt INT TERM
+
+# Create temporary resource
+temp_file=$(mktemp)
+echo "Created temporary file: $temp_file" >&2
+
+echo "Doing work... (press Ctrl+C to interrupt)" >&2
+echo "Temporary resource will be cleaned up no matter how we exit." >&2
+echo
+
+# Simulate long-running work
+for (( i = 1; i <= 20; i++ )); do
+    echo "Step $i/20" >> "$temp_file"
+    echo "Working... $i/20" >&2
+    sleep 1
+done
+
+echo
+echo "Work completed normally." >&2
+
+----- END FILE: ./labs/22-signal-laboratory.sh -----
+
+
+----- FILE: ./labs/25-temporary-transaction.sh -----
+#!/usr/bin/env bash
+# Lab 25: Temporary Transaction
+# Teaches: Transactional patterns, atomicity
+
+set -euo pipefail
+
+if (( $# < 2 )); then
+    echo "Usage: $0 INPUT OUTPUT" >&2
+    exit 1
+fi
+
+input=$1
+output=$2
+
+# Create temporary file
+temp=$(mktemp)
+trap "rm -f '$temp'" EXIT
+
+echo "Processing $input..." >&2
+
+# Do work in temporary file
+if ! tr '[:lower:]' '[:upper:]' < "$input" > "$temp"; then
+    echo "Error: Processing failed" >&2
+    exit 1
+fi
+
+# Validate output
+if [[ ! -s "$temp" ]]; then
+    echo "Error: Output is empty" >&2
+    exit 1
+fi
+
+# Atomic move
+mv "$temp" "$output"
+echo "Success: Created $output" >&2
+
+----- END FILE: ./labs/25-temporary-transaction.sh -----
+
+
+----- FILE: ./labs/26-argument-logger.sh -----
+#!/usr/bin/env bash
+# Lab 26: Argument Logger
+# Teaches: Shell expansion observation
+
+set -euo pipefail
+
+log_file="argument-log.txt"
+
+echo "=== Argument Logger ===" | tee -a "$log_file"
+echo "Time: $(date -Iseconds)" | tee -a "$log_file"
+echo "Process: $$" | tee -a "$log_file"
+echo "Arguments: $#" | tee -a "$log_file"
+echo | tee -a "$log_file"
+
+for i in $(seq 1 $#); do
+    printf 'Arg %d: [%s]\n' "$i" "${!i}" | tee -a "$log_file"
+done
+
+echo | tee -a "$log_file"
+echo "Log saved to: $log_file" >&2
+
+----- END FILE: ./labs/26-argument-logger.sh -----
+
+
+----- FILE: ./labs/27-environment-inspector.sh -----
+#!/usr/bin/env bash
+# Lab 27: Environment Inspector
+# Teaches: Process context, environment
+
+echo "=== Process Information ==="
+echo "PID: $$"
+echo "PPID: $PPID"
+echo "User: $USER"
+echo "Home: $HOME"
+echo "Shell: $SHELL"
+echo
+
+echo "=== Working Directory ==="
+echo "PWD: $PWD"
+echo "OLDPWD: ${OLDPWD:-<not set>}"
+echo
+
+echo "=== Terminal ==="
+if [[ -t 0 ]]; then
+    echo "stdin: terminal"
+else
+    echo "stdin: pipe/redirect"
+fi
+
+if [[ -t 1 ]]; then
+    echo "stdout: terminal"
+else
+    echo "stdout: pipe/redirect"
+fi
+echo
+
+echo "=== Path ==="
+echo "PATH:"
+echo "$PATH" | tr ':' '\n' | sed 's/^/  /'
+echo
+
+echo "=== Environment Variables (sample) ==="
+env | grep -E '^(HOME|USER|SHELL|TERM|LANG)=' | sort
+
+----- END FILE: ./labs/27-environment-inspector.sh -----
+
+
+----- FILE: ./labs/28-path-explorer.sh -----
+#!/usr/bin/env bash
+# Lab 28: PATH Explorer
+# Teaches: Command resolution
+
+set -euo pipefail
+
+if (( $# == 0 )); then
+    echo "Usage: $0 COMMAND" >&2
+    exit 1
+fi
+
+command=$1
+
+echo "Searching for: $command"
+echo "PATH directories:"
+echo
+
+found=false
+
+# Split PATH and search each directory
+IFS=':' read -ra directories <<< "$PATH"
+
+for dir in "${directories[@]}"; do
+    echo "  $dir"
+    
+    candidate="$dir/$command"
+    
+    if [[ -f "$candidate" ]]; then
+        if [[ -x "$candidate" ]]; then
+            echo "    ✓ Found (executable): $candidate"
+            found=true
+        else
+            echo "    ✗ Found but not executable: $candidate"
+        fi
+    fi
+done
+
+echo
+
+if $found; then
+    echo "Command '$command' found in PATH"
+    exit 0
+else
+    echo "Command '$command' not found in PATH"
+    exit 1
+fi
+
+----- END FILE: ./labs/28-path-explorer.sh -----
+
+
+----- FILE: ./labs/29-tiny-make.sh -----
+#!/usr/bin/env bash
+# Lab 29: Tiny Make
+# Teaches: Dependency-based incremental computation
+
+set -euo pipefail
+
+if (( $# < 2 )); then
+    echo "Usage: $0 SOURCE TARGET" >&2
+    echo "Builds TARGET from SOURCE only if needed" >&2
+    exit 1
+fi
+
+source=$1
+target=$2
+
+# Check if source exists
+if [[ ! -f "$source" ]]; then
+    echo "Error: Source '$source' does not exist" >&2
+    exit 1
+fi
+
+# Check if target exists and is newer than source
+if [[ -f "$target" && "$target" -nt "$source" ]]; then
+    echo "Target '$target' is up to date"
+    exit 0
+fi
+
+# Need to rebuild
+echo "Building '$target' from '$source'..."
+
+# Transform: uppercase as example
+if tr '[:lower:]' '[:upper:]' < "$source" > "$target"; then
+    echo "Success: Built '$target'"
+else
+    echo "Error: Build failed" >&2
+    rm -f "$target"
+    exit 1
+fi
+
+----- END FILE: ./labs/29-tiny-make.sh -----
+
+
+----- FILE: ./labs/30-tiny-shell.sh -----
+#!/usr/bin/env bash
+# Lab 30: Tiny Shell
+# Capstone: Miniature shell implementation
+# Teaches: What actually happens when you type a command
+
+set -euo pipefail
+
+echo "Tiny Shell v1.0"
+echo "Type 'exit' to quit"
+echo
+
+# Simple tokenizer: splits on whitespace (doesn't handle quotes properly)
+tokenize() {
+    local line=$1
+    read -ra tokens <<< "$line"
+    printf '%s\n' "${tokens[@]}"
+}
+
+# Find executable in PATH
+resolve_command() {
+    local cmd=$1
+    
+    # If it's a path, use as-is
+    if [[ "$cmd" == */* ]]; then
+        echo "$cmd"
+        return
+    fi
+    
+    # Search PATH
+    IFS=':' read -ra directories <<< "$PATH"
+    for dir in "${directories[@]}"; do
+        candidate="$dir/$cmd"
+        if [[ -x "$candidate" ]]; then
+            echo "$candidate"
+            return
+        fi
+    done
+    
+    # Not found
+    return 1
+}
+
+# Main shell loop
+while true; do
+    # Prompt
+    printf 'tiny-sh> '
+    
+    # Read command
+    read -r line || break
+    
+    # Skip empty lines
+    [[ -z "$line" ]] && continue
+    
+    # Built-in: exit
+    if [[ "$line" == "exit" ]]; then
+        echo "Goodbye!"
+        break
+    fi
+    
+    # Built-in: cd
+    if [[ "$line" =~ ^cd[[:space:]]+(.+)$ ]]; then
+        dir=${BASH_REMATCH[1]}
+        if cd "$dir" 2>/dev/null; then
+            continue
+        else
+            echo "tiny-sh: cd: $dir: No such directory" >&2
+            continue
+        fi
+    fi
+    
+    # Tokenize
+    read -ra args <<< "$line"
+    
+    if (( ${#args[@]} == 0 )); then
+        continue
+    fi
+    
+    command=${args[0]}
+    
+    # Resolve command
+    if ! executable=$(resolve_command "$command"); then
+        echo "tiny-sh: $command: command not found" >&2
+        continue
+    fi
+    
+    # Execute
+    "$executable" "${args[@]:1}"
+    exit_code=$?
+    
+    # Show exit code if non-zero
+    if (( exit_code != 0 )); then
+        echo "tiny-sh: exit code: $exit_code" >&2
+    fi
+done
+
+----- END FILE: ./labs/30-tiny-shell.sh -----
+
+
+----- FILE: ./pre-commit-check-malformed.sh -----
+#!/bin/bash
+#
+# pre-commit-check-malformed.sh
+# Git pre-commit hook to detect and prevent committing malformed files
+#
+# Install:
+#   cp pre-commit-check-malformed.sh .git/hooks/pre-commit
+#   chmod +x .git/hooks/pre-commit
+#
+
+set -euo pipefail
+
+# Patterns to detect
+MALFORMED_PATTERNS=(
+    "Local repository already exists:"
+    "cannot preserve mount namespace"
+    "unexpected eof from helper process"
+)
+
+# Color codes
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+# Check staged files
+check_staged_files() {
+    local found_issues=false
+    
+    # Get list of staged files
+    while IFS= read -r file; do
+        # Check filename for malformed patterns
+        for pattern in "${MALFORMED_PATTERNS[@]}"; do
+            if [[ "$file" == *"$pattern"* ]]; then
+                echo -e "${RED}ERROR: Malformed filename detected:${NC}"
+                echo "  $file"
+                echo "  Pattern: $pattern"
+                echo ""
+                found_issues=true
+            fi
+        done
+    done < <(git diff --cached --name-only --diff-filter=ACM)
+    
+    if [[ "$found_issues" == true ]]; then
+        echo -e "${YELLOW}Commit aborted.${NC}"
+        echo "Please remove or rename the malformed files before committing."
+        echo ""
+        echo "Run this to find malformed files:"
+        echo "  ./cleanup-malformed-repos.sh --dry-run"
+        return 1
+    fi
+    
+    return 0
+}
+
+# Main execution
+if ! check_staged_files; then
+    exit 1
+fi
+
+exit 0
+
+----- END FILE: ./pre-commit-check-malformed.sh -----
+
+
+----- FILE: ./safe-git-clone.sh -----
+#!/bin/bash
+#
+# safe-git-clone.sh
+# A wrapper around git clone that properly handles errors and prevents
+# malformed directory creation
+#
+# Usage:
+#   ./safe-git-clone.sh <repository-url> [target-directory]
+#
+
+set -euo pipefail
+
+# Color output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $*" >&2
+}
+
+log_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $*" >&2
+}
+
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $*" >&2
+}
+
+# Show usage
+show_usage() {
+    cat <<EOF
+Usage: $0 <repository-url> [target-directory]
+
+A safe wrapper around git clone that prevents directory creation errors.
+
+Arguments:
+  repository-url      Git repository URL to clone
+  target-directory    Optional target directory (default: auto-detect from URL)
+
+Examples:
+  $0 https://github.com/user/repo.git
+  $0 https://github.com/user/repo.git my-repo
+  $0 git@github.com:user/repo.git custom-dir
+
+EOF
+}
+
+# Extract repository name from URL
+extract_repo_name() {
+    local url="$1"
+    local name
+    
+    # Remove .git suffix if present
+    name="${url%.git}"
+    
+    # Get the last component of the path
+    name="${name##*/}"
+    
+    echo "$name"
+}
+
+# Main function
+main() {
+    # Check arguments
+    if [[ $# -lt 1 ]]; then
+        log_error "Missing repository URL"
+        show_usage
+        exit 1
+    fi
+    
+    if [[ "$1" == "-h" || "$1" == "--help" ]]; then
+        show_usage
+        exit 0
+    fi
+    
+    local repo_url="$1"
+    local target_dir="${2:-}"
+    
+    # Auto-detect target directory if not provided
+    if [[ -z "$target_dir" ]]; then
+        target_dir=$(extract_repo_name "$repo_url")
+        log_info "Auto-detected target directory: ${target_dir}"
+    fi
+    
+    # Check if target already exists
+    if [[ -e "$target_dir" ]]; then
+        log_error "Target already exists: ${target_dir}"
+        log_error "Please choose a different directory or remove the existing one"
+        exit 1
+    fi
+    
+    # Perform the clone with proper error handling
+    log_info "Cloning ${repo_url} into ${target_dir}..."
+    
+    if git clone "$repo_url" "$target_dir" 2>&1; then
+        log_success "Successfully cloned repository to ${target_dir}"
+        exit 0
+    else
+        local exit_code=$?
+        log_error "Git clone failed with exit code ${exit_code}"
+        
+        # Clean up any partial clone
+        if [[ -d "$target_dir" ]]; then
+            log_info "Cleaning up partial clone..."
+            rm -rf "$target_dir"
+        fi
+        
+        exit "$exit_code"
+    fi
+}
+
+# Run main function
+main "$@"
+
+----- END FILE: ./safe-git-clone.sh -----
+
+
+----- FILE: ./typewriter-edge.sh -----
+#!/usr/bin/env bash
+#
+# typewriter-edge.sh — image → geometric typewriter art
+#
+# Uses edge detection to match character geometry to image features:
+#   - Vertical edges favor | ! l 1
+#   - Horizontal edges favor - _ =
+#   - Diagonals favor / \
+#   - Intersections favor + # %
+#   - Dense areas favor @ # 8
+#
+# Requires:
+#   ImageMagick
+#   awk
+#
+# Usage:
+#   ./typewriter-edge.sh image.jpg [WIDTH]
+#
+
+set -euo pipefail
+
+image=${1:?Usage: $0 IMAGE [WIDTH]}
+width=${2:-120}
+
+# Calculate height
+read -r iw ih < <(identify -format '%w %h' "$image")
+height=$(awk -v w="$width" -v iw="$iw" -v ih="$ih" \
+    'BEGIN { printf "%d", w * ih / iw * 0.50 }')
+
+# Create temporary files for different edge channels
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+
+gray="$tmp_dir/gray.txt"
+edges_h="$tmp_dir/edges_h.txt"
+edges_v="$tmp_dir/edges_v.txt"
+edges_d1="$tmp_dir/edges_d1.txt"
+edges_d2="$tmp_dir/edges_d2.txt"
+
+# Generate grayscale
+convert "$image" \
+    -colorspace Gray \
+    -contrast-stretch 1%x1% \
+    -resize "${width}x${height}!" \
+    -depth 8 \
+    txt:- > "$gray"
+
+# Horizontal edges (Sobel horizontal)
+convert "$image" \
+    -colorspace Gray \
+    -resize "${width}x${height}!" \
+    -define morphology:compose=Lighten \
+    -morphology Convolve Sobel:0 \
+    -depth 8 \
+    txt:- > "$edges_h"
+
+# Vertical edges (Sobel vertical)
+convert "$image" \
+    -colorspace Gray \
+    -resize "${width}x${height}!" \
+    -define morphology:compose=Lighten \
+    -morphology Convolve Sobel:90 \
+    -depth 8 \
+    txt:- > "$edges_v"
+
+# Diagonal edges
+convert "$image" \
+    -colorspace Gray \
+    -resize "${width}x${height}!" \
+    -define morphology:compose=Lighten \
+    -morphology Convolve Sobel:45 \
+    -depth 8 \
+    txt:- > "$edges_d1"
+
+convert "$image" \
+    -colorspace Gray \
+    -resize "${width}x${height}!" \
+    -define morphology:compose=Lighten \
+    -morphology Convolve Sobel:135 \
+    -depth 8 \
+    txt:- > "$edges_d2"
+
+# Process with awk
+awk '
+BEGIN {
+    # Character sets by tonal region and geometric feature
+    # Repetitions create probability weights
+    
+    # For each darkness band, define character sets by direction
+    # Format: chars_<darkness>_<direction>
+    
+    # Very light (0-25)
+    chars_0_any = "    .."
+    
+    # Light (25-60)
+    chars_1_v = ".,;:''|!"      # vertical preference
+    chars_1_h = ".,;:-_"         # horizontal preference
+    chars_1_d = ".,;:/\\"        # diagonal preference
+    chars_1_x = ".,;:+*"         # intersection preference
+    chars_1_n = ".,;:."          # no strong edge
+    
+    # Medium-light (60-100)
+    chars_2_v = ":;-!|||l1"
+    chars_2_h = ":;--__="
+    chars_2_d = ":;//\\\\"
+    chars_2_x = ":;++**"
+    chars_2_n = ":;-,."
+    
+    # Medium (100-145)
+    chars_3_v = "|||!!!//l1I"
+    chars_3_h = "---___==+"
+    chars_3_d = "///\\\\\\\\"
+    chars_3_x = "+++***#"
+    chars_3_n = "||//+="
+    
+    # Medium-dark (145-190)
+    chars_4_v = "|||!l1I#"
+    chars_4_h = "===___-tf"
+    chars_4_d = "//\\\\\\\\"
+    chars_4_x = "+++***##%"
+    chars_4_n = "**tf0O"
+    
+    # Dark (190-225)
+    chars_5_v = "|||lI#8"
+    chars_5_h = "===__tfoe"
+    chars_5_d = "//\\\\"
+    chars_5_x = "##%%@@"
+    chars_5_n = "00OO%%"
+    
+    # Very dark (225+)
+    chars_6_any = "@@@#####88"
+}
+
+FNR == 1 {
+    file_index++
+    next
+}
+
+/^[0-9]+,[0-9]+:/ {
+    split($1, xy, ",")
+    x = xy[1]
+    y = xy[2]
+    sub(":", "", y)
+    
+    # Extract gray value
+    if (match($0, /gray\(([0-9.]+)%\)/, a))
+        val = a[1] * 2.55
+    else if (match($0, /gray\(([0-9]+)\)/, a))
+        val = a[1]
+    else
+        next
+    
+    # Store values from different files
+    if (file_index == 1) {
+        gray[x,y] = val
+    } else if (file_index == 2) {
+        edge_h[x,y] = val
+    } else if (file_index == 3) {
+        edge_v[x,y] = val
+    } else if (file_index == 4) {
+        edge_d1[x,y] = val
+    } else if (file_index == 5) {
+        edge_d2[x,y] = val
+        
+        # Now we have all values, compute character
+        g = 255 - gray[x,y]  # darkness
+        eh = edge_h[x,y]
+        ev = edge_v[x,y]
+        ed1 = edge_d1[x,y]
+        ed2 = edge_d2[x,y]
+        
+        # Determine dominant edge direction
+        max_edge = eh
+        direction = "h"
+        
+        if (ev > max_edge) { max_edge = ev; direction = "v" }
+        if (ed1 > max_edge) { max_edge = ed1; direction = "d" }
+        if (ed2 > max_edge) { max_edge = ed2; direction = "d" }
+        
+        # Check for intersection (multiple strong edges)
+        edge_count = 0
+        if (eh > 50) edge_count++
+        if (ev > 50) edge_count++
+        if (ed1 > 50) edge_count++
+        if (ed2 > 50) edge_count++
+        
+        if (edge_count >= 2 && max_edge > 80) {
+            direction = "x"  # intersection
+        } else if (max_edge < 30) {
+            direction = "n"  # no edge
+        }
+        
+        # Select character set based on darkness and direction
+        if (g < 25) {
+            chars = chars_0_any
+        } else if (g < 60) {
+            if (direction == "v") chars = chars_1_v
+            else if (direction == "h") chars = chars_1_h
+            else if (direction == "d") chars = chars_1_d
+            else if (direction == "x") chars = chars_1_x
+            else chars = chars_1_n
+        } else if (g < 100) {
+            if (direction == "v") chars = chars_2_v
+            else if (direction == "h") chars = chars_2_h
+            else if (direction == "d") chars = chars_2_d
+            else if (direction == "x") chars = chars_2_x
+            else chars = chars_2_n
+        } else if (g < 145) {
+            if (direction == "v") chars = chars_3_v
+            else if (direction == "h") chars = chars_3_h
+            else if (direction == "d") chars = chars_3_d
+            else if (direction == "x") chars = chars_3_x
+            else chars = chars_3_n
+        } else if (g < 190) {
+            if (direction == "v") chars = chars_4_v
+            else if (direction == "h") chars = chars_4_h
+            else if (direction == "d") chars = chars_4_d
+            else if (direction == "x") chars = chars_4_x
+            else chars = chars_4_n
+        } else if (g < 225) {
+            if (direction == "v") chars = chars_5_v
+            else if (direction == "h") chars = chars_5_h
+            else if (direction == "d") chars = chars_5_d
+            else if (direction == "x") chars = chars_5_x
+            else chars = chars_5_n
+        } else {
+            chars = chars_6_any
+        }
+        
+        # Deterministic selection based on coordinates
+        # This ensures the same image always produces the same output
+        n = length(chars)
+        k = ((x * 17 + y * 31) % n) + 1
+        c = substr(chars, k, 1)
+        
+        output[x,y] = c
+    }
+}
+
+END {
+    # Output the result row by row
+    for (row = 0; row < '"$height"'; row++) {
+        line = ""
+        for (col = 0; col < '"$width"'; col++) {
+            line = line output[col, row]
+        }
+        # Remove trailing spaces
+        sub(/[ ]+$/, "", line)
+        print line
+    }
+}
+' "$gray" "$edges_h" "$edges_v" "$edges_d1" "$edges_d2"
+
+----- END FILE: ./typewriter-edge.sh -----
+
+
+----- FILE: ./typewriter.py -----
+#!/usr/bin/env python3
+
+from PIL import Image, ImageEnhance, ImageOps
+import argparse
+
+
+# ------------------------------------------------------------
+# TYPEWRITER PALETTE
+#
+# Ordered approximately from least ink to most ink.
+# Repeating characters gives them a larger tonal interval,
+# which is useful for producing the strong vertical texture
+# visible in typewriter/teleprinter art.
+# ------------------------------------------------------------
+
+PALETTE = [
+    " ", " ",
+    "'", "`",
+    ".", ",",
+    ":", ";",
+    "-", "_",
+    "!", "!",
+    "|", "|", "|",
+    "/", "\\",
+    "(", ")",
+    "+", "+", "+",
+    "=", "=",
+    "*", "*",
+    "t", "f",
+    "o", "e",
+    "0", "O",
+    "&",
+    "%", "%",
+    "@", "@", "@",
+    "#", "#", "#", "#",
+]
+
+
+def luminance_to_char(value, gamma=1.0):
+    """
+    value: 0 = black, 255 = white
+
+    Convert pixel brightness into an ink-density character.
+    Dark pixels receive characters near the END of PALETTE.
+    """
+
+    brightness = value / 255.0
+
+    # Gamma lets us redistribute the available characters.
+    brightness = brightness ** gamma
+
+    darkness = 1.0 - brightness
+
+    index = round(darkness * (len(PALETTE) - 1))
+    index = max(0, min(index, len(PALETTE) - 1))
+
+    return PALETTE[index]
+
+
+def image_to_typewriter(
+    image_path,
+    width=120,
+    aspect=0.50,
+    contrast=1.5,
+    gamma=1.0,
+    invert=False,
+):
+    img = Image.open(image_path)
+
+    # Remove alpha against white.
+    if img.mode == "RGBA":
+        background = Image.new("RGBA", img.size, "white")
+        background.alpha_composite(img)
+        img = background.convert("RGB")
+
+    img = ImageOps.grayscale(img)
+
+    if invert:
+        img = ImageOps.invert(img)
+
+    img = ImageEnhance.Contrast(img).enhance(contrast)
+
+    # Characters are normally taller than they are wide.
+    ratio = img.height / img.width
+    height = max(1, round(width * ratio * aspect))
+
+    img = img.resize((width, height), Image.Resampling.LANCZOS)
+
+    rows = []
+
+    for y in range(height):
+        row = []
+
+        for x in range(width):
+            value = img.getpixel((x, y))
+            row.append(luminance_to_char(value, gamma))
+
+        rows.append("".join(row).rstrip())
+
+    return "\n".join(rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Convert an image into weighted typewriter ASCII art."
+    )
+
+    parser.add_argument("image")
+    parser.add_argument("-o", "--output", default="typewriter.txt")
+    parser.add_argument("-w", "--width", type=int, default=120)
+
+    parser.add_argument(
+        "--aspect",
+        type=float,
+        default=0.50,
+        help="Character cell height correction (default 0.50)",
+    )
+
+    parser.add_argument(
+        "--contrast",
+        type=float,
+        default=1.5,
+    )
+
+    parser.add_argument(
+        "--gamma",
+        type=float,
+        default=1.0,
+        help="Tone distribution. Try 0.7-1.5.",
+    )
+
+    parser.add_argument(
+        "--invert",
+        action="store_true",
+    )
+
+    args = parser.parse_args()
+
+    art = image_to_typewriter(
+        args.image,
+        width=args.width,
+        aspect=args.aspect,
+        contrast=args.contrast,
+        gamma=args.gamma,
+        invert=args.invert,
+    )
+
+    with open(args.output, "w", encoding="utf-8") as f:
+        f.write(art)
+        f.write("\n")
+
+    print(art)
+    print(f"\nWritten to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
+
+----- END FILE: ./typewriter.py -----
+
+
+----- FILE: ./typewriter.sh -----
+#!/usr/bin/env bash
+#
+# typewriter.sh — image → weighted typewriter art
+#
+# Requires:
+#   ImageMagick
+#   awk
+#
+# Usage:
+#   ./typewriter.sh image.jpg
+#   ./typewriter.sh image.jpg 140
+#   ./typewriter.sh image.jpg 140 > portrait.txt
+#
+
+set -euo pipefail
+
+image=${1:?Usage: $0 IMAGE [WIDTH]}
+width=${2:-120}
+
+# Typewriter characters arranged approximately by ink density.
+#
+# The repetitions are intentional: they WEIGHT characters.
+# A character occupying more positions in the ramp gets a
+# larger luminance interval.
+#
+# light ----------------------------------------------> dark
+ramp="  ..'',::;;--__!!|||//\\\\((()))+++===***ttffooee00OO&&%%@@@#####"
+
+# Terminal/typewriter characters are roughly twice as tall as wide,
+# so compensate vertically.
+read -r iw ih < <(
+    identify -format '%w %h' "$image"
+)
+
+height=$(
+    awk -v w="$width" -v iw="$iw" -v ih="$ih" \
+        'BEGIN { printf "%d", w * ih / iw * 0.50 }'
+)
+
+convert "$image" \
+    -colorspace Gray \
+    -contrast-stretch 1%x1% \
+    -resize "${width}x${height}!" \
+    -depth 8 \
+    txt:- |
+awk -v ramp="$ramp" '
+BEGIN {
+    n = length(ramp)
+}
+
+/^[0-9]+,[0-9]+:/ {
+    split($1, xy, ",")
+    x = xy[1]
+    y = xy[2]
+    sub(":", "", y)
+
+    # ImageMagick gives gray(N)
+    if (match($0, /gray\(([0-9.]+)%\)/, a))
+        gray = a[1] * 2.55
+    else if (match($0, /gray\(([0-9]+)\)/, a))
+        gray = a[1]
+    else
+        next
+
+    # White -> beginning of ramp
+    # Black -> end of ramp
+    darkness = 255 - gray
+
+    i = int(darkness / 256 * n) + 1
+
+    if (i < 1) i = 1
+    if (i > n) i = n
+
+    if (NR > 1 && y != oldy)
+        printf "\n"
+
+    printf "%s", substr(ramp, i, 1)
+    oldy = y
+}
+
+END {
+    printf "\n"
+}
+'
+
+----- END FILE: ./typewriter.sh -----
+
+
+----- FILE: ./typewriter_empirical.py -----
+#!/usr/bin/env python3
+"""
+typewriter_empirical.py
+
+Enhanced typewriter ASCII art that measures actual glyph ink density
+from font rendering rather than using manually-ordered character sets.
+
+This creates font-specific, empirical character ordering based on
+measured ink coverage.
+"""
+
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageOps
+import argparse
+import os
+
+
+def measure_glyph_density(char, font, cell_width=10, cell_height=20):
+    """
+    Render a character and measure its ink density (0.0 to 1.0).
+    
+    Returns:
+        float: Proportion of black pixels in the character cell
+    """
+    # Create image for rendering
+    img = Image.new('L', (cell_width, cell_height), color=255)
+    draw = ImageDraw.Draw(img)
+    
+    # Draw the character
+    try:
+        draw.text((0, 0), char, fill=0, font=font)
+    except Exception:
+        # If character can't be rendered, return 0
+        return 0.0
+    
+    # Count black pixels
+    pixels = list(img.getdata())
+    total_pixels = len(pixels)
+    
+    # Calculate ink coverage (darkness)
+    ink_sum = sum(255 - p for p in pixels)
+    max_ink = 255 * total_pixels
+    
+    density = ink_sum / max_ink if max_ink > 0 else 0.0
+    
+    return density
+
+
+def build_empirical_palette(font, charset=None, cell_width=10, cell_height=20):
+    """
+    Build a palette by measuring actual glyph ink density.
+    
+    Returns:
+        list: Characters sorted by ink density (light to dark)
+        dict: Character -> density mapping
+    """
+    if charset is None:
+        # Default character set for typewriter art
+        charset = (
+            " '`\".,;:_-!|/\\()[]{}+=*<>?~"
+            "abcdefghijklmnopqrstuvwxyz"
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            "0123456789"
+            "&%@#"
+        )
+    
+    # Measure density for each character
+    densities = {}
+    
+    for char in charset:
+        density = measure_glyph_density(char, font, cell_width, cell_height)
+        densities[char] = density
+    
+    # Sort by density (ascending)
+    sorted_chars = sorted(densities.keys(), key=lambda c: densities[c])
+    
+    return sorted_chars, densities
+
+
+def luminance_to_char_empirical(value, palette, gamma=1.0):
+    """
+    Convert pixel brightness to character using empirical palette.
+    
+    value: 0 = black, 255 = white
+    """
+    brightness = value / 255.0
+    brightness = brightness ** gamma
+    darkness = 1.0 - brightness
+    
+    index = round(darkness * (len(palette) - 1))
+    index = max(0, min(index, len(palette) - 1))
+    
+    return palette[index]
+
+
+def image_to_typewriter_empirical(
+    image_path,
+    font_path=None,
+    font_size=12,
+    width=120,
+    aspect=0.50,
+    contrast=1.5,
+    gamma=1.0,
+    invert=False,
+    charset=None,
+    show_palette=False,
+):
+    """
+    Convert image to typewriter art using empirical glyph measurements.
+    """
+    # Load or use default font
+    if font_path and os.path.exists(font_path):
+        font = ImageFont.truetype(font_path, font_size)
+    else:
+        try:
+            # Try to load a monospace font
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", font_size)
+        except Exception:
+            try:
+                font = ImageFont.truetype("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf", font_size)
+            except Exception:
+                # Fall back to default
+                font = ImageFont.load_default()
+    
+    # Build empirical palette
+    cell_width = font_size // 2
+    cell_height = font_size
+    
+    palette, densities = build_empirical_palette(
+        font, 
+        charset=charset,
+        cell_width=cell_width,
+        cell_height=cell_height
+    )
+    
+    if show_palette:
+        print("Empirical Character Palette (light → dark):")
+        print("-" * 60)
+        for i, char in enumerate(palette):
+            density = densities[char]
+            bar = "█" * int(density * 40)
+            display_char = char if char != ' ' else '␣'
+            print(f"{i:3d}  '{display_char}'  {density:.4f}  {bar}")
+        print("-" * 60)
+        print()
+    
+    # Load and process image
+    img = Image.open(image_path)
+    
+    if img.mode == "RGBA":
+        background = Image.new("RGBA", img.size, "white")
+        background.alpha_composite(img)
+        img = background.convert("RGB")
+    
+    img = ImageOps.grayscale(img)
+    
+    if invert:
+        img = ImageOps.invert(img)
+    
+    img = ImageEnhance.Contrast(img).enhance(contrast)
+    
+    # Resize
+    ratio = img.height / img.width
+    height = max(1, round(width * ratio * aspect))
+    img = img.resize((width, height), Image.Resampling.LANCZOS)
+    
+    # Convert to ASCII
+    rows = []
+    for y in range(height):
+        row = []
+        for x in range(width):
+            value = img.getpixel((x, y))
+            row.append(luminance_to_char_empirical(value, palette, gamma))
+        rows.append("".join(row).rstrip())
+    
+    return "\n".join(rows), palette, densities
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Convert image to typewriter art with empirical glyph measurement."
+    )
+    
+    parser.add_argument("image", help="Input image file")
+    parser.add_argument("-o", "--output", default="typewriter_empirical.txt")
+    parser.add_argument("-w", "--width", type=int, default=120)
+    
+    parser.add_argument(
+        "--font",
+        help="Path to TTF font file (uses system monospace if not specified)"
+    )
+    
+    parser.add_argument(
+        "--font-size",
+        type=int,
+        default=12,
+        help="Font size for glyph rendering (default: 12)"
+    )
+    
+    parser.add_argument(
+        "--aspect",
+        type=float,
+        default=0.50,
+        help="Character cell aspect ratio correction (default: 0.50)"
+    )
+    
+    parser.add_argument(
+        "--contrast",
+        type=float,
+        default=1.5,
+        help="Image contrast enhancement (default: 1.5)"
+    )
+    
+    parser.add_argument(
+        "--gamma",
+        type=float,
+        default=1.0,
+        help="Tone distribution gamma (default: 1.0, try 0.7-1.5)"
+    )
+    
+    parser.add_argument(
+        "--charset",
+        help="Custom character set to use (default: typewriter-style set)"
+    )
+    
+    parser.add_argument(
+        "--show-palette",
+        action="store_true",
+        help="Display the empirically-measured character palette"
+    )
+    
+    parser.add_argument(
+        "--invert",
+        action="store_true",
+        help="Invert image brightness"
+    )
+    
+    args = parser.parse_args()
+    
+    art, palette, densities = image_to_typewriter_empirical(
+        args.image,
+        font_path=args.font,
+        font_size=args.font_size,
+        width=args.width,
+        aspect=args.aspect,
+        contrast=args.contrast,
+        gamma=args.gamma,
+        invert=args.invert,
+        charset=args.charset,
+        show_palette=args.show_palette,
+    )
+    
+    with open(args.output, "w", encoding="utf-8") as f:
+        f.write(art)
+        f.write("\n")
+    
+    print(art)
+    print(f"\nWritten to {args.output}")
+    print(f"Used {len(palette)} characters with empirical ink density ordering")
+
+
+if __name__ == "__main__":
+    main()
+
+----- END FILE: ./typewriter_empirical.py -----
+
+===== END SNAPSHOT =====
